@@ -153,6 +153,10 @@ class RolloutResult:
         reward_events: list[RewardEvent] | None = None,
         evolved_skills: dict[str, str] | None = None,
         source_provenance: dict[str, Any] | None = None,
+        provisioning: str = "build",
+        runtime_image: str | None = None,
+        workspace_hash: str | None = None,
+        agent_version: str | None = None,
         started_at: datetime | None = None,
         finished_at: datetime | None = None,
     ):
@@ -185,6 +189,10 @@ class RolloutResult:
         self.reward_events = reward_events
         self.evolved_skills = evolved_skills
         self.source_provenance = source_provenance
+        self.provisioning = provisioning
+        self.runtime_image = runtime_image
+        self.workspace_hash = workspace_hash
+        self.agent_version = agent_version
         self.started_at = started_at
         self.finished_at = finished_at
 

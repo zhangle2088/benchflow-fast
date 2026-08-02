@@ -1,5 +1,5 @@
 [project]
-name = "benchflow"
+name = "benchflow-fast"
 version = "0.6.5"
 description = "Multi-turn agent benchmarking with ACP — run any agent, any model, any provider."
 readme = "README.md"
@@ -105,13 +105,15 @@ deepagents = [
 [project.scripts]
 benchflow = "benchflow.cli.main:app"
 bench = "benchflow.cli.main:app"
+bff = "benchflow.cli.fast:main"
+benchflow-fast = "benchflow.cli.fast:main"
 
 [project.urls]
-Homepage = "https://github.com/benchflow-ai/benchflow"
-Repository = "https://github.com/benchflow-ai/benchflow"
-Issues = "https://github.com/benchflow-ai/benchflow/issues"
+Homepage = "https://github.com/zhangle2088/benchflow-fast"
+Repository = "https://github.com/zhangle2088/benchflow-fast"
+Issues = "https://github.com/zhangle2088/benchflow-fast/issues"
 Discord = "https://discord.gg/mZ9Rc8q8W3"
-Changelog = "https://github.com/benchflow-ai/benchflow/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/zhangle2088/benchflow-fast/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]
@@ -127,6 +129,9 @@ only-include = [
     "LICENSE",
     "pyproject.toml",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/benchflow"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

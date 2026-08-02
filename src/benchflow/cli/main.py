@@ -288,6 +288,20 @@ def eval_run(
         str | None,
         typer.Option("--sandbox", help=f"Sandbox: {providers_phrase()}"),
     ] = None,
+    provisioning: Annotated[
+        str,
+        typer.Option(
+            "--provisioning",
+            help="Environment preparation: build or mounted (auto is reserved).",
+        ),
+    ] = "build",
+    runtime_image: Annotated[
+        str | None,
+        typer.Option(
+            "--runtime-image",
+            help="Prebuilt image used by mounted provisioning.",
+        ),
+    ] = None,
     usage_tracking: Annotated[
         str | None,
         typer.Option(
@@ -602,6 +616,8 @@ def eval_run(
         model=model,
         reasoning_effort=reasoning_effort,
         environment=environment,
+        provisioning=provisioning,
+        runtime_image=runtime_image,
         usage_tracking=usage_tracking,
         environment_manifest=environment_manifest,
         state=state,

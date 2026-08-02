@@ -14,6 +14,7 @@ from typing import Any, NoReturn, cast
 
 from benchflow._paths import ignore_symlinks, is_safe_regular_file
 from benchflow.agents.registry import AGENTS
+from benchflow.sandbox.protocol import BindMount
 from benchflow.sandbox.providers import OPTIONAL_SANDBOX_EXTRAS, providers_phrase
 from benchflow.skill_policy import validate_container_mount_path
 from benchflow.task import RolloutPaths, Task
@@ -658,6 +659,8 @@ def _create_sandbox_environment(
     rollout_paths: RolloutPaths,
     preserve_agent_network: bool = False,
     environment_manifest: Any = None,
+    runtime_image: str | None = None,
+    bind_mounts: list[BindMount] | None = None,
 ) -> Any:
     """Create a sandbox environment (Docker, Daytona, or Modal).
 
@@ -670,6 +673,15 @@ def _create_sandbox_environment(
     via compose and every subsequent ``sandbox.exec`` call.
     """
     env_config = task.config.environment
+    if runtime_image is not None:
+        if sandbox_type != "apple-container":
+            raise ValueError(
+                "Phase 1 runtime_image is supported only by apple-container"
+            )
+        env_config = env_config.model_copy(deep=True)
+        env_config.docker_image = runtime_image
+    if bind_mounts and sandbox_type != "apple-container":
+        raise ValueError("Phase 1 workspace mounts require apple-container")
     environment_dir = task_path / "environment"
     if not environment_dir.exists():
         environment_dir = task.paths.environment_dir
@@ -809,6 +821,7 @@ def _create_sandbox_environment(
             rollout_paths=rollout_paths,
             task_env_config=env_config,
             persistent_env=manifest_env or None,
+            bind_mounts=bind_mounts,
         )
     else:
         raise ValueError(

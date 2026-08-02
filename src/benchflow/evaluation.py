@@ -483,6 +483,8 @@ class EvaluationConfig:
     model: str | None = None
     reasoning_effort: str | None = None
     environment: str = "docker"
+    provisioning: str = "build"
+    runtime_image: str | None = None
     concurrency: int = 4
     build_concurrency: int | None = None
     prompts: list[str | None] | None = None
@@ -533,8 +535,14 @@ class EvaluationConfig:
             normalize_sandbox_user,
         )
         from benchflow.agents.registry import AGENTS
+        from benchflow.provisioning import normalize_provisioning
 
         self.agent = normalize_agent_name(self.agent)
+        self.provisioning = normalize_provisioning(self.provisioning)
+        if self.runtime_image is not None:
+            self.runtime_image = self.runtime_image.strip()
+            if not self.runtime_image:
+                raise ValueError("runtime_image must be a non-empty image reference")
         self.reasoning_effort = normalize_reasoning_effort(self.reasoning_effort)
         self.sandbox_user = normalize_sandbox_user(self.sandbox_user)
         self.agent_idle_timeout = normalize_agent_idle_timeout(self.agent_idle_timeout)
@@ -864,6 +872,8 @@ class Evaluation:
             model=effective_model(agent_name, raw.get("model")),
             reasoning_effort=raw.get("reasoning_effort"),
             environment=raw.get("environment", "docker"),
+            provisioning=raw.get("provisioning", "build"),
+            runtime_image=raw.get("runtime_image"),
             concurrency=raw.get("concurrency", 4),
             build_concurrency=raw.get("build_concurrency"),
             prompts=prompts,
@@ -962,6 +972,8 @@ class Evaluation:
                 "reasoning_effort", raw.get("reasoning_effort")
             ),
             environment=environment,
+            provisioning=raw.get("provisioning", "build"),
+            runtime_image=raw.get("runtime_image"),
             concurrency=concurrency,
             agent_env=agent_env,
             retry=RetryConfig(max_retries=max(0, max_retries)),
@@ -1225,6 +1237,8 @@ class Evaluation:
             jobs_dir=str(self._jobs_dir),
             concurrency=cfg.concurrency,
             environment=cfg.environment,
+            provisioning=cfg.provisioning,
+            runtime_image=cfg.runtime_image,
             environment_manifest=environment_manifest,
             config_override=cfg.config_override,
             skills_dir=skills_dir,
@@ -1275,6 +1289,8 @@ class Evaluation:
             jobs_dir=str(self._jobs_dir),
             concurrency=cfg.concurrency,
             environment=cfg.environment,
+            provisioning=cfg.provisioning,
+            runtime_image=cfg.runtime_image,
             skills_dir=cfg.skills_dir,
             sandbox_user=cfg.sandbox_user,
             sandbox_locked_paths=cfg.sandbox_locked_paths,

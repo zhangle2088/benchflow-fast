@@ -14,9 +14,12 @@ from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _version
 
 try:
-    __version__ = _version("benchflow")
+    __version__ = _version("benchflow-fast")
 except PackageNotFoundError:
-    __version__ = "0+unknown"
+    try:
+        __version__ = _version("benchflow")
+    except PackageNotFoundError:
+        __version__ = "0+unknown"
 
 from benchflow._types import Role, Scene, Turn
 from benchflow._utils.yaml_loader import rollout_config_from_yaml

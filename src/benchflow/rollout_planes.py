@@ -41,6 +41,7 @@ from benchflow.sandbox.lockdown import (
     lockdown_paths,
     setup_sandbox_user,
 )
+from benchflow.sandbox.protocol import BindMount
 from benchflow.sandbox.setup import (
     _create_environment,
     _inject_skills_into_dockerfile,
@@ -102,6 +103,8 @@ class DefaultRolloutPlanes:
         *,
         preserve_agent_network: bool,
         environment_manifest: EnvironmentManifest | None,
+        runtime_image: str | None = None,
+        bind_mounts: list[BindMount] | None = None,
     ) -> Any:
         return _create_environment(
             environment,
@@ -111,6 +114,8 @@ class DefaultRolloutPlanes:
             rollout_paths,
             preserve_agent_network=preserve_agent_network,
             environment_manifest=environment_manifest,
+            runtime_image=runtime_image,
+            bind_mounts=bind_mounts,
         )
 
     def manifest_environment(

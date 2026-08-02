@@ -36,6 +36,12 @@ from benchflow.loop_strategies import (
     LoopStrategySpec,
     parse_loop_strategy_spec,
 )
+from benchflow.provisioning import (
+    DEFAULT_RUNTIME_IMAGE,
+    PROVISIONING_AUTO,
+    PROVISIONING_MOUNTED,
+    normalize_provisioning,
+)
 from benchflow.sandbox.providers import (
     is_known_provider,
     provider_extra,
@@ -86,6 +92,8 @@ class EvalCreateRequest:
     model: str | None = None
     reasoning_effort: str | None = None
     environment: str | None = None
+    provisioning: str = "build"
+    runtime_image: str | None = None
     usage_tracking: str | None = None
     environment_manifest: Path | None = None
     state: str | None = None
@@ -185,6 +193,8 @@ class EvalPlan:
             model=effective_model(self.eval_agent, req.model),
             reasoning_effort=self.eval_reasoning_effort,
             environment=self.eval_environment,
+            provisioning=req.provisioning,
+            runtime_image=req.runtime_image,
             concurrency=self.eval_concurrency,
             build_concurrency=req.build_concurrency,
             prompts=self.eval_prompts,
@@ -237,6 +247,21 @@ def build_eval_plan(request: EvalCreateRequest) -> EvalPlan:
     side effects.
     """
     parsed_env = request.agent_env
+    try:
+        request.provisioning = normalize_provisioning(request.provisioning)
+    except ValueError as exc:
+        raise EvalPlanError(str(exc)) from None
+    if request.provisioning == PROVISIONING_AUTO:
+        raise EvalPlanError(
+            "--provisioning auto is planned for Phase 2; choose build or mounted"
+        )
+    if request.provisioning == PROVISIONING_MOUNTED:
+        if request.environment not in (None, "apple-container"):
+            raise EvalPlanError(
+                "Phase 1 mounted provisioning requires --sandbox apple-container"
+            )
+        request.environment = "apple-container"
+        request.runtime_image = request.runtime_image or DEFAULT_RUNTIME_IMAGE
     include_tasks = set(request.include) if request.include else set()
     exclude_tasks = set(request.exclude) if request.exclude else set()
 

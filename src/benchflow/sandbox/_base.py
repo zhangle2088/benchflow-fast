@@ -19,7 +19,11 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from benchflow.sandbox.protocol import SandboxImage, SandboxSnapshotNotSupported
+from benchflow.sandbox.protocol import (
+    BindMount,
+    SandboxImage,
+    SandboxSnapshotNotSupported,
+)
 from benchflow.task.config import SandboxConfig
 from benchflow.task.env import resolve_env_vars
 from benchflow.task.paths import RolloutPaths
@@ -149,6 +153,7 @@ class BaseSandbox(ABC):
         override_gpus: int | None = None,
         suppress_override_warnings: bool = False,
         persistent_env: dict[str, str] | None = None,
+        bind_mounts: list[BindMount] | None = None,
         *args: Any,
         **kwargs: Any,
     ) -> None:
@@ -158,6 +163,7 @@ class BaseSandbox(ABC):
         self.rollout_paths = rollout_paths
         self.default_user = None
         self.task_env_config = task_env_config
+        self.bind_mounts = tuple(bind_mounts or ())
 
         self._override_cpus = override_cpus
         self._override_memory_mb = override_memory_mb

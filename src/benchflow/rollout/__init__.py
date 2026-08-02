@@ -97,6 +97,13 @@ from benchflow.loop_strategies import (
     loop_block,
 )
 from benchflow.models import RolloutResult, TrajectorySource
+from benchflow.provisioning import (
+    PROVISIONING_AUTO,
+    PROVISIONING_MOUNTED,
+    WorkspaceMount,
+    collect_workspace,
+    materialize_workspace,
+)
 from benchflow.rollout._config import GENERATED_SKILLS_ROOT as GENERATED_SKILLS_ROOT
 from benchflow.rollout._config import RolloutConfig as RolloutConfig
 from benchflow.rollout._results import _DIAG_TRUNCATE as _DIAG_TRUNCATE
@@ -195,6 +202,7 @@ from benchflow.rollout.task_runtime import TaskRuntimeResult as TaskRuntimeResul
 from benchflow.rollout_branch import ChildRunner
 from benchflow.rollout_branch import branch as _branch_engine
 from benchflow.sandbox.metadata import persist_sandbox_info
+from benchflow.sandbox.protocol import BindMount
 from benchflow.scenes import compile_scenes_to_steps
 from benchflow.scenes import scene_step_prompt as scene_step_prompt
 from benchflow.scenes import scene_step_role as scene_step_role
@@ -215,6 +223,7 @@ from benchflow.trajectories._capture import (
 )
 from benchflow.trajectories._llm_capture import LiveLLMTrajectoryWriter
 from benchflow.trajectories.tree import RolloutNode, RolloutTree, Step
+from benchflow.universal_image import probe_universal_agent
 from benchflow.usage_tracking import (
     USAGE_SOURCE_AGENT_NATIVE_ACP,
     USAGE_SOURCE_PROVIDER_RESPONSE,
@@ -617,6 +626,9 @@ class Rollout:
         # cleanup() removes the temp copy.
         self._effective_task_path: Path = config.task_path
         self._task_tmp: Path | None = None
+        self._mounted_workspace: WorkspaceMount | None = None
+        self._workspace_hash: str | None = None
+        self._agent_version: str | None = None
         self._task_skill_policy: TaskSkillPolicy | None = None
         self._usage_runtime: Any = None
         self._usage_metrics: dict[str, Any] = self._planes.extract_usage(None)
@@ -829,6 +841,22 @@ class Rollout:
                 "oracle_access=True without a User — oracle files stay visible "
                 "to the agent for the entire trial."
             )
+        if cfg.provisioning == PROVISIONING_AUTO:
+            raise ValueError(
+                "provisioning='auto' is planned for Phase 2; choose build or mounted"
+            )
+        if cfg.provisioning == PROVISIONING_MOUNTED:
+            if cfg.environment != "apple-container":
+                raise ValueError(
+                    "Phase 1 mounted provisioning requires environment='apple-container'"
+                )
+            if not cfg.runtime_image:
+                raise ValueError("mounted provisioning requires runtime_image")
+            if cfg.context_root or cfg.base_image_override or cfg.environment_manifest:
+                raise ValueError(
+                    "mounted provisioning does not accept context_root, "
+                    "base_image_override, or environment_manifest in Phase 1"
+                )
 
         self._effective_locked = self._planes.resolve_locked_paths(
             cfg.sandbox_user, cfg.sandbox_locked_paths
@@ -853,6 +881,13 @@ class Rollout:
             self._task.config = apply_config_override(
                 self._task.config, cfg.config_override
             )
+
+        if cfg.provisioning == PROVISIONING_MOUNTED:
+            self._mounted_workspace = materialize_workspace(
+                cfg.task_path,
+                self._task.config.environment.workdir,
+            )
+            self._workspace_hash = self._mounted_workspace.workspace_hash
 
         self._disallow_web_tools = (
             _task_disallows_internet(self._task) or cfg.self_gen_no_internet
@@ -911,8 +946,12 @@ class Rollout:
             and effective_task_path != cfg.task_path
         ):
             effective_skills_dir = task_bundled_skills_dir(effective_task_path)
-        if effective_skills_dir is not None and not _environment_uses_prebuilt_image(
-            env_config, cfg.environment_manifest
+        if (
+            cfg.provisioning != PROVISIONING_MOUNTED
+            and effective_skills_dir is not None
+            and not _environment_uses_prebuilt_image(
+                env_config, cfg.environment_manifest
+            )
         ):
             self._planes.inject_skills_into_dockerfile(
                 effective_task_path,
@@ -940,6 +979,17 @@ class Rollout:
         # Without this guard, every Runtime.execute() would build a second
         # sandbox and silently discard the caller's prepared one — #388.
         if self._env is None:
+            mounted_kwargs: dict[str, Any] = {}
+            if self._mounted_workspace is not None:
+                mounted_kwargs = {
+                    "runtime_image": cfg.runtime_image,
+                    "bind_mounts": [
+                        BindMount(
+                            source=self._mounted_workspace.source,
+                            target=self._mounted_workspace.target,
+                        )
+                    ],
+                }
             self._env = self._planes.create_environment(
                 cfg.environment,
                 self._task,
@@ -948,6 +998,7 @@ class Rollout:
                 self._rollout_paths,
                 preserve_agent_network=self._disallow_web_tools,
                 environment_manifest=cfg.environment_manifest,
+                **mounted_kwargs,
             )
         # Caller-supplied wall-clock budget (e.g. RuntimeConfig.timeout)
         # wins over the task's own default. Without this override there is
@@ -977,7 +1028,9 @@ class Rollout:
             context_root=cfg.context_root,
             sandbox_locked_paths=self._effective_locked,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,
-            skip_agent_install=cfg.skip_agent_install,
+            skip_agent_install=(
+                cfg.skip_agent_install or cfg.provisioning == PROVISIONING_MOUNTED
+            ),
             timeout=self._timeout,
             started_at=self._started_at,
             agent_env=self._agent_env,
@@ -991,6 +1044,9 @@ class Rollout:
             task_digest=cfg.task_digest,
             config_override=cfg.config_override,
             loop_strategy=cfg.loop_strategy_spec,
+            provisioning=cfg.provisioning,
+            runtime_image=cfg.runtime_image,
+            workspace_hash=self._workspace_hash,
         )
 
         self._phase = "setup"
@@ -1093,9 +1149,12 @@ class Rollout:
             return
 
         agent_name = cfg.primary_agent
-        if cfg.skip_agent_install:
-            self._agent_cfg = None
-        else:
+        self._agent_cfg = self._planes.agent_config(agent_name)
+        if self._agent_cfg is None:
+            raise ValueError(f"Unknown agent: {agent_name}")
+        if cfg.provisioning == PROVISIONING_MOUNTED:
+            self._agent_version = await probe_universal_agent(self._env, agent_name)
+        elif not cfg.skip_agent_install:
             self._agent_cfg = await self._planes.install_agent(
                 self._env,
                 agent_name,
@@ -1911,6 +1970,15 @@ class Rollout:
             except Exception as e:
                 logger.warning(f"Cleanup failed: {e}")
 
+        mounted_workspace = getattr(self, "_mounted_workspace", None)
+        if mounted_workspace is not None:
+            try:
+                collect_workspace(mounted_workspace, self._require_rollout_dir())
+            except Exception as e:
+                logger.warning(f"Workspace artifact collection failed: {e}")
+            shutil.rmtree(mounted_workspace.runtime_root, ignore_errors=True)
+            self._mounted_workspace = None
+
         if hasattr(self, "_task_tmp") and self._task_tmp:
             shutil.rmtree(self._task_tmp, ignore_errors=True)
 
@@ -2165,9 +2233,12 @@ class Rollout:
             role_agent_differs or role.model != cfg.primary_model or bool(role.env)
         )
         if role_agent_differs:
-            if cfg.skip_agent_install:
-                agent_cfg = None
-            else:
+            agent_cfg = self._planes.agent_config(role.agent)
+            if agent_cfg is None:
+                raise ValueError(f"Unknown agent: {role.agent}")
+            if cfg.provisioning == PROVISIONING_MOUNTED:
+                await probe_universal_agent(self._env, role.agent)
+            elif not cfg.skip_agent_install:
                 agent_cfg = await self._planes.install_agent(
                     self._env,
                     role.agent,
@@ -2530,6 +2601,10 @@ class Rollout:
                 self._config.loop_strategy_spec,
                 self._loop_strategy_metadata(),
             ),
+            provisioning=self._config.provisioning,
+            runtime_image=self._config.runtime_image,
+            workspace_hash=self._workspace_hash,
+            agent_version=self._agent_version,
             **self._usage_metrics,
         )
 

@@ -98,6 +98,8 @@ class RolloutConfig:
     task_path: Path
     scenes: list[Scene] = field(default_factory=list)
     environment: str = "docker"
+    provisioning: str = "build"
+    runtime_image: str | None = None
     sandbox_user: str | None = "agent"
     sandbox_locked_paths: list[str] | None = None
     sandbox_setup_timeout: int = 120
@@ -174,9 +176,15 @@ class RolloutConfig:
 
     def __post_init__(self) -> None:
         from benchflow._utils.config import normalize_agent_idle_timeout
+        from benchflow.provisioning import normalize_provisioning
 
         if not isinstance(self.task_path, Path):
             self.task_path = Path(self.task_path)
+        self.provisioning = normalize_provisioning(self.provisioning)
+        if self.runtime_image is not None:
+            self.runtime_image = self.runtime_image.strip()
+            if not self.runtime_image:
+                raise ValueError("runtime_image must be a non-empty image reference")
         if self.context_root is not None and not isinstance(self.context_root, Path):
             self.context_root = Path(self.context_root)
         if self.base_image_override is not None:

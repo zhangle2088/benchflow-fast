@@ -56,6 +56,8 @@ def _evaluation_config(raw: dict[str, Any]) -> EvaluationConfig:
         model=raw.get("model"),
         reasoning_effort=raw.get("reasoning_effort"),
         environment=raw.get("environment") or "docker",
+        provisioning=raw.get("provisioning") or "build",
+        runtime_image=raw.get("runtime_image"),
         concurrency=int(raw.get("concurrency") or 1),
         prompts=raw.get("prompts"),
         agent_env=dict(raw.get("agent_env") or {}),
