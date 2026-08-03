@@ -324,8 +324,7 @@ class AppleContainerSandbox(BaseSandbox):
                 target = PurePosixPath(mount.target)
                 if mount.read_only:
                     raise ValueError(
-                        "Apple Container mounted provisioning currently requires "
-                        "a read-write workspace"
+                        "BFF requires a read-write workspace bind mount"
                     )
                 if not source.is_dir():
                     raise ValueError(f"bind mount source is not a directory: {source}")

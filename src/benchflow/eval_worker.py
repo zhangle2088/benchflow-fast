@@ -66,6 +66,7 @@ def _evaluation_config(raw: dict[str, Any]) -> EvaluationConfig:
         sandbox_user=raw.get("sandbox_user", "agent"),
         sandbox_locked_paths=raw.get("sandbox_locked_paths"),
         sandbox_setup_timeout=int(raw.get("sandbox_setup_timeout") or 120),
+        setup_timeout=int(raw.get("setup_timeout") or 300),
         agent_idle_timeout=raw.get("agent_idle_timeout"),
         context_root=raw.get("context_root"),
         base_image_override=raw.get("base_image_override"),

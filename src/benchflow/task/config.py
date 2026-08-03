@@ -646,6 +646,12 @@ class SandboxConfig(TaskConfigModel):
             "installed. Useful for benchmark-native workspace/database seeding."
         ),
     )
+    required_executables: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Executable names that a prebuilt BFF runtime image must provide."
+        ),
+    )
     bugswarm_image_tag: str | None = Field(
         default=None,
         description="BugSwarm image tag used by build-repair benchmark tasks.",

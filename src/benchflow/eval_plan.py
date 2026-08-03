@@ -38,8 +38,8 @@ from benchflow.loop_strategies import (
 )
 from benchflow.provisioning import (
     DEFAULT_RUNTIME_IMAGE,
-    PROVISIONING_AUTO,
     PROVISIONING_MOUNTED,
+    SUPPORTED_MOUNTED_RUNTIMES,
     normalize_provisioning,
 )
 from benchflow.sandbox.providers import (
@@ -108,6 +108,7 @@ class EvalCreateRequest:
     jobs_dir: str | None = None
     sandbox_user: str | None = "agent"
     sandbox_setup_timeout: int = 120
+    setup_timeout: int = 300
     context_root: Path | None = None
     base_image_override: str | None = None
     skills_dir: Path | None = None
@@ -202,6 +203,7 @@ class EvalPlan:
             agent_env=self.parsed_env,
             sandbox_user=self.sandbox_user,
             sandbox_setup_timeout=req.sandbox_setup_timeout,
+            setup_timeout=req.setup_timeout,
             context_root=str(req.context_root) if req.context_root else None,
             base_image_override=req.base_image_override,
             skills_dir=str(req.skills_dir) if req.skills_dir else None,
@@ -251,17 +253,31 @@ def build_eval_plan(request: EvalCreateRequest) -> EvalPlan:
         request.provisioning = normalize_provisioning(request.provisioning)
     except ValueError as exc:
         raise EvalPlanError(str(exc)) from None
-    if request.provisioning == PROVISIONING_AUTO:
-        raise EvalPlanError(
-            "--provisioning auto is planned for Phase 2; choose build or mounted"
-        )
     if request.provisioning == PROVISIONING_MOUNTED:
-        if request.environment not in (None, "apple-container"):
+        if request.source_env is not None:
             raise EvalPlanError(
-                "Phase 1 mounted provisioning requires --sandbox apple-container"
+                "mounted BFF does not support --source-env hosted environments"
             )
-        request.environment = "apple-container"
+        if request.environment is None:
+            raise EvalPlanError(
+                "mounted BFF requires --sandbox apple-container or --sandbox docker"
+            )
+        if request.environment not in SUPPORTED_MOUNTED_RUNTIMES:
+            choices = ", ".join(sorted(SUPPORTED_MOUNTED_RUNTIMES))
+            raise EvalPlanError(
+                f"mounted BFF supports only these sandboxes: {choices}"
+            )
         request.runtime_image = request.runtime_image or DEFAULT_RUNTIME_IMAGE
+        if request.context_root or request.base_image_override:
+            raise EvalPlanError(
+                "mounted BFF does not accept --context-root or --base-image-override"
+            )
+        if request.environment_manifest is not None or request.state is not None:
+            raise EvalPlanError(
+                "mounted BFF does not accept environment manifests or --state"
+            )
+    if request.setup_timeout < 1:
+        raise EvalPlanError("--setup-timeout must be >= 1")
     include_tasks = set(request.include) if request.include else set()
     exclude_tasks = set(request.exclude) if request.exclude else set()
 

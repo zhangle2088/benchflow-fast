@@ -1,10 +1,12 @@
 # syntax=docker/dockerfile:1
 # Build from the repository root:
-#   container build --platform linux/arm64 \
+#   docker buildx build --platform linux/arm64,linux/amd64 \
 #     -f images/universal-acp/Dockerfile \
-#     -t benchflow-fast-acp:dev-arm64 .
+#     -t benchflow-fast-acp:dev .
 
-FROM --platform=linux/arm64 ubuntu:24.04
+FROM ubuntu:24.04
+
+ARG TARGETARCH
 
 LABEL org.opencontainers.image.title="BenchFlow Fast universal ACP runtime" \
       org.opencontainers.image.description="Pinned Codex, Claude Code, and OpenCode ACP runtime for mounted tasks" \
@@ -17,10 +19,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-RUN sed -i \
-        's|http://ports.ubuntu.com/ubuntu-ports|http://mirrors.ustc.edu.cn/ubuntu-ports|g' \
-        /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update \
+RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bash \
         ca-certificates \
@@ -53,9 +52,14 @@ ENV npm_config_registry=https://registry.npmmirror.com
 # upstream registry) skips its slow cross-border download via its own
 # idempotency guard (if [ ! -x .../bin/node ]). BF_NODE_VERSION must track
 # registry.py's _NODE_INSTALL pin.
-RUN mkdir -p /opt/benchflow/node \
+RUN case "$TARGETARCH" in \
+        arm64) node_arch=arm64 ;; \
+        amd64) node_arch=x64 ;; \
+        *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && mkdir -p /opt/benchflow/node \
     && curl -fsSLo /tmp/node.tar.xz \
-       https://cdn.npmmirror.com/binaries/node/v22.20.0/node-v22.20.0-linux-arm64.tar.xz \
+       "https://cdn.npmmirror.com/binaries/node/v22.20.0/node-v22.20.0-linux-${node_arch}.tar.xz" \
     && tar -xJf /tmp/node.tar.xz -C /opt/benchflow/node --strip-components=1 --no-same-owner \
     && rm /tmp/node.tar.xz \
     && /opt/benchflow/node/bin/node --version

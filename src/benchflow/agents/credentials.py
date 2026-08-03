@@ -55,10 +55,15 @@ async def upload_credential(
         os.unlink(tmp_path)
     if owner:
         q_owner = shlex.quote(owner)
-        q_parent = shlex.quote(parent)
+        owner_home = f"/home/{owner}/"
+        owned_root = parent
+        if path.startswith(owner_home):
+            first_child = path[len(owner_home) :].split("/", 1)[0]
+            owned_root = f"{owner_home}{first_child}"
+        q_owned_root = shlex.quote(owned_root)
         q_path = shlex.quote(path)
         await env.exec(
-            f"chown -R {q_owner}:{q_owner} {q_parent} && chmod 600 {q_path}",
+            f"chown -R {q_owner}:{q_owner} {q_owned_root} && chmod 600 {q_path}",
             timeout_sec=10,
         )
 
@@ -156,6 +161,7 @@ async def upload_subscription_auth(
     env,
     agent: str,
     cred_home: str,
+    model: str | None = None,
 ) -> None:
     """Upload host subscription auth files into the container.
 
@@ -172,6 +178,21 @@ async def upload_subscription_auth(
             continue
         container_path = f.container_path.format(home=cred_home)
         content = host_path.read_text()
+        if f.model_provider_only:
+            if not model or "/" not in model:
+                raise ValueError(
+                    f"{agent} native auth requires a provider/model model id"
+                )
+            provider = model.split("/", 1)[0]
+            try:
+                auth_store = json.loads(content)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"Invalid {agent} native auth store") from exc
+            if not isinstance(auth_store, dict) or provider not in auth_store:
+                raise ValueError(
+                    f"{agent} native auth store has no credential for {provider!r}"
+                )
+            content = json.dumps({provider: auth_store[provider]})
         await upload_credential(env, container_path, content, owner=owner)
         logger.info(
             "Subscription auth uploaded: %s -> %s",

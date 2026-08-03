@@ -39,7 +39,7 @@ async def probe_universal_agent(env: Any, agent: str) -> str:
         supported = ", ".join(sorted(UNIVERSAL_AGENTS))
         raise ValueError(
             f"Agent {agent!r} is not in the Phase 1 universal image; "
-            f"choose one of {supported} or use --provisioning build"
+            f"choose one of {supported} in the selected BFF universal image"
         )
     result = await env.exec(spec.probe_command, timeout_sec=30, user="root")
     if result.return_code != 0:

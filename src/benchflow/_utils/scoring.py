@@ -51,6 +51,7 @@ _PROVIDER_AUTH_MARKERS = (
     "permission_denied",
     "leaked",
     "failed to authenticate",
+    "authentication required",
     "invalid bearer token",
     "invalid api key",
     "was rejected as invalid",
@@ -140,7 +141,10 @@ def classify_error(error: str | None) -> str | None:
             return PROVIDER_REJECTED
         return ACP_ERROR
     if (
-        "sandbox startup" in lower
+        "bff task contract validation failed" in lower
+        or "bff setup failed" in lower
+        or "bff setup timed out" in lower
+        or "sandbox startup" in lower
         or "sandbox creation" in lower
         or _looks_like_docker_registry_metadata_error(lower)
     ):

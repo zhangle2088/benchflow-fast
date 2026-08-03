@@ -674,14 +674,14 @@ def _create_sandbox_environment(
     """
     env_config = task.config.environment
     if runtime_image is not None:
-        if sandbox_type != "apple-container":
+        if sandbox_type not in {"apple-container", "docker"}:
             raise ValueError(
-                "Phase 1 runtime_image is supported only by apple-container"
+                "runtime_image is supported only by apple-container and docker"
             )
         env_config = env_config.model_copy(deep=True)
         env_config.docker_image = runtime_image
-    if bind_mounts and sandbox_type != "apple-container":
-        raise ValueError("Phase 1 workspace mounts require apple-container")
+    if bind_mounts and sandbox_type not in {"apple-container", "docker"}:
+        raise ValueError("workspace bind mounts require apple-container or docker")
     environment_dir = task_path / "environment"
     if not environment_dir.exists():
         environment_dir = task.paths.environment_dir
@@ -720,6 +720,19 @@ def _create_sandbox_environment(
     if sandbox_type == "docker":
         from benchflow.sandbox.docker import DockerSandbox
 
+        mounts_json = None
+        if bind_mounts:
+            mounts_json = [
+                {
+                    "type": "bind",
+                    "source": str(mount.source.resolve()),
+                    "target": mount.target,
+                    "read_only": mount.read_only,
+                    "bind": {"create_host_path": False},
+                }
+                for mount in bind_mounts
+            ]
+
         return DockerSandbox(
             environment_dir=environment_dir,
             environment_name=task_path.name,
@@ -727,6 +740,8 @@ def _create_sandbox_environment(
             rollout_paths=rollout_paths,
             task_env_config=env_config,
             persistent_env=manifest_env or None,
+            mounts_json=mounts_json,
+            bind_mounts=bind_mounts,
         )
     elif sandbox_type == "daytona":
         try:

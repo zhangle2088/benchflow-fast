@@ -121,7 +121,7 @@ def is_skill_invocation_event(event: Mapping[str, Any]) -> bool:
         return True
 
     title = _normalized_tool_name(event.get("title"))
-    if title in {"invoke_skill", "activate_skill"}:
+    if title in _SKILL_TOOL_NAMES:
         return True
 
     if kind not in _CONTENT_SNIFFABLE_KINDS:

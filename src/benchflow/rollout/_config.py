@@ -103,6 +103,7 @@ class RolloutConfig:
     sandbox_user: str | None = "agent"
     sandbox_locked_paths: list[str] | None = None
     sandbox_setup_timeout: int = 120
+    setup_timeout: int = 300
     skip_agent_install: bool = False
     services: list[str] | None = None
     job_name: str | None = None
@@ -235,6 +236,8 @@ class RolloutConfig:
         self.sandbox_user = normalize_sandbox_user(self.sandbox_user)
         self.reasoning_effort = normalize_reasoning_effort(self.reasoning_effort)
         self.agent_idle_timeout = normalize_agent_idle_timeout(self.agent_idle_timeout)
+        if self.setup_timeout < 1:
+            raise ValueError("setup_timeout must be >= 1")
         self.usage_tracking = UsageTrackingConfig.coerce(self.usage_tracking)
         for scene in self.scenes:
             for role in scene.roles:

@@ -98,11 +98,12 @@ from benchflow.loop_strategies import (
 )
 from benchflow.models import RolloutResult, TrajectorySource
 from benchflow.provisioning import (
-    PROVISIONING_AUTO,
+    BFFTaskContract,
     PROVISIONING_MOUNTED,
     WorkspaceMount,
     collect_workspace,
     materialize_workspace,
+    validate_bff_task_contract,
 )
 from benchflow.rollout._config import GENERATED_SKILLS_ROOT as GENERATED_SKILLS_ROOT
 from benchflow.rollout._config import RolloutConfig as RolloutConfig
@@ -544,6 +545,135 @@ async def _run_environment_setup_commands(env: Any, task: Any) -> None:
             )
 
 
+def _write_setup_audit(
+    rollout_dir: Path,
+    *,
+    metadata: dict[str, Any],
+    stdout: str = "",
+    stderr: str = "",
+) -> None:
+    setup_dir = rollout_dir / "setup"
+    setup_dir.mkdir(parents=True, exist_ok=True)
+    (setup_dir / "stdout.log").write_text(stdout, encoding="utf-8")
+    (setup_dir / "stderr.log").write_text(stderr, encoding="utf-8")
+    (setup_dir / "metadata.json").write_text(
+        json.dumps(metadata, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+async def _probe_bff_runtime(env: Any, contract: BFFTaskContract) -> None:
+    """Confirm task-declared image capabilities before setup or Agent launch."""
+
+    missing: list[str] = []
+    for executable in contract.required_executables:
+        result = await env.exec(
+            f"command -v {shlex.quote(executable)} >/dev/null 2>&1",
+            timeout_sec=10,
+            user="root",
+        )
+        if getattr(result, "return_code", 1) != 0:
+            missing.append(executable)
+    if missing:
+        details = "\n".join(
+            f"- required executable {name!r} is absent from the runtime image"
+            for name in missing
+        )
+        raise ValueError(f"BFF task contract validation failed:\n{details}")
+
+
+async def _run_bff_setup_script(
+    env: Any,
+    contract: BFFTaskContract,
+    rollout_dir: Path,
+    *,
+    timeout_sec: int,
+    timing: dict[str, float],
+) -> None:
+    """Run ``environment/setup.sh`` with an independent auditable budget."""
+
+    if contract.setup is None:
+        return
+
+    remote_path = "/tmp/benchflow-fast-setup.sh"
+    remote_stdout = "/tmp/benchflow-fast-setup.stdout"
+    remote_stderr = "/tmp/benchflow-fast-setup.stderr"
+    started = datetime.now().astimezone()
+    metadata: dict[str, Any] = {
+        "setup_hash": contract.setup.setup_hash,
+        "timeout_sec": timeout_sec,
+        "started_at": started.isoformat(),
+        "status": "running",
+        "exit_code": None,
+    }
+    stdout = ""
+    stderr = ""
+    uploaded = False
+    try:
+        await env.upload_file(contract.setup.path, remote_path)
+        uploaded = True
+        result = await env.exec(
+            f"sh {shlex.quote(remote_path)} "
+            f"> {shlex.quote(remote_stdout)} 2> {shlex.quote(remote_stderr)}",
+            cwd=contract.workdir,
+            timeout_sec=timeout_sec,
+            user="root",
+        )
+        exit_code = int(getattr(result, "return_code", 1))
+        metadata["exit_code"] = exit_code
+        metadata["status"] = "succeeded" if exit_code == 0 else "failed"
+        if exit_code != 0:
+            raise RuntimeError(
+                f"BFF setup failed with exit code {exit_code}; "
+                "see setup/stdout.log and setup/stderr.log"
+            )
+    except Exception as exc:
+        if metadata["status"] == "running":
+            timed_out = "timed out" in str(exc).lower()
+            metadata["status"] = "timed_out" if timed_out else "failed"
+            stderr = stderr or str(exc)
+        if metadata["status"] == "timed_out":
+            raise RuntimeError(
+                f"BFF setup timed out after {timeout_sec}s; see setup/metadata.json"
+            ) from exc
+        raise
+    finally:
+        if uploaded:
+            with contextlib.suppress(Exception):
+                captured = await env.exec(
+                    f"cat {shlex.quote(remote_stdout)} 2>/dev/null || true",
+                    timeout_sec=10,
+                    user="root",
+                )
+                stdout = getattr(captured, "stdout", "") or ""
+            with contextlib.suppress(Exception):
+                captured = await env.exec(
+                    f"cat {shlex.quote(remote_stderr)} 2>/dev/null || true",
+                    timeout_sec=10,
+                    user="root",
+                )
+                stderr = getattr(captured, "stdout", "") or stderr
+        finished = datetime.now().astimezone()
+        duration = (finished - started).total_seconds()
+        timing["setup"] = duration
+        metadata["finished_at"] = finished.isoformat()
+        metadata["duration_sec"] = round(duration, 3)
+        _write_setup_audit(
+            rollout_dir,
+            metadata=metadata,
+            stdout=stdout,
+            stderr=stderr,
+        )
+        with contextlib.suppress(Exception):
+            await env.exec(
+                "rm -f "
+                f"{shlex.quote(remote_path)} {shlex.quote(remote_stdout)} "
+                f"{shlex.quote(remote_stderr)}",
+                timeout_sec=10,
+                user="root",
+            )
+
+
 async def _run_environment_healthcheck(env: Any, task: Any) -> None:
     """Gate rollout startup on the task-authored environment healthcheck."""
 
@@ -629,8 +759,10 @@ class Rollout:
         # cleanup() removes the temp copy.
         self._effective_task_path: Path = config.task_path
         self._task_tmp: Path | None = None
+        self._bff_contract: BFFTaskContract | None = None
         self._mounted_workspace: WorkspaceMount | None = None
         self._workspace_hash: str | None = None
+        self._setup_hash: str | None = None
         self._agent_version: str | None = None
         self._task_skill_policy: TaskSkillPolicy | None = None
         self._usage_runtime: Any = None
@@ -851,21 +983,13 @@ class Rollout:
                 "oracle_access=True without a User — oracle files stay visible "
                 "to the agent for the entire trial."
             )
-        if cfg.provisioning == PROVISIONING_AUTO:
-            raise ValueError(
-                "provisioning='auto' is planned for Phase 2; choose build or mounted"
-            )
         if cfg.provisioning == PROVISIONING_MOUNTED:
-            if cfg.environment != "apple-container":
-                raise ValueError(
-                    "Phase 1 mounted provisioning requires environment='apple-container'"
-                )
             if not cfg.runtime_image:
                 raise ValueError("mounted provisioning requires runtime_image")
             if cfg.context_root or cfg.base_image_override or cfg.environment_manifest:
                 raise ValueError(
                     "mounted provisioning does not accept context_root, "
-                    "base_image_override, or environment_manifest in Phase 1"
+                    "base_image_override, or environment_manifest"
                 )
 
         self._effective_locked = self._planes.resolve_locked_paths(
@@ -893,11 +1017,22 @@ class Rollout:
             )
 
         if cfg.provisioning == PROVISIONING_MOUNTED:
-            self._mounted_workspace = materialize_workspace(
+            env_config = self._task.config.environment
+            self._bff_contract = validate_bff_task_contract(
                 cfg.task_path,
-                self._task.config.environment.workdir,
+                workdir=env_config.workdir,
+                runtime=cfg.environment,
+                runtime_image=cfg.runtime_image,
+                setup_commands=list(env_config.setup_commands or []),
+                required_executables=list(env_config.required_executables or []),
             )
+            self._mounted_workspace = materialize_workspace(self._bff_contract)
             self._workspace_hash = self._mounted_workspace.workspace_hash
+            self._setup_hash = (
+                self._bff_contract.setup.setup_hash
+                if self._bff_contract.setup is not None
+                else None
+            )
 
         self._disallow_web_tools = (
             _task_disallows_internet(self._task) or cfg.self_gen_no_internet
@@ -1054,6 +1189,7 @@ class Rollout:
             context_root=cfg.context_root,
             sandbox_locked_paths=self._effective_locked,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,
+            setup_timeout=cfg.setup_timeout,
             skip_agent_install=(
                 cfg.skip_agent_install or cfg.provisioning == PROVISIONING_MOUNTED
             ),
@@ -1073,6 +1209,7 @@ class Rollout:
             provisioning=cfg.provisioning,
             runtime_image=cfg.runtime_image,
             workspace_hash=self._workspace_hash,
+            setup_hash=self._setup_hash,
         )
 
         self._phase = "setup"
@@ -1097,10 +1234,25 @@ class Rollout:
             self._timing,
             skip_start=self._env_externally_owned,
             on_started=_capture_and_persist_sandbox,
+            upload_oracle=(
+                self._config.provisioning != PROVISIONING_MOUNTED
+                or self._config.primary_agent == "oracle"
+                or self._config.oracle_access
+            ),
         )
 
         for hook in self._config.pre_agent_hooks or []:
             await hook(self._env)
+
+        if self._bff_contract is not None:
+            await _probe_bff_runtime(self._env, self._bff_contract)
+            await _run_bff_setup_script(
+                self._env,
+                self._bff_contract,
+                self._require_rollout_dir(),
+                timeout_sec=self._config.setup_timeout,
+                timing=self._timing,
+            )
 
         await _run_environment_healthcheck(self._env, self._task)
 
@@ -1125,7 +1277,8 @@ class Rollout:
                 len(probe.checked),
             )
 
-        await _run_environment_setup_commands(self._env, self._task)
+        if self._bff_contract is None:
+            await _run_environment_setup_commands(self._env, self._task)
 
         self._phase = "started"
 
@@ -1212,7 +1365,7 @@ class Rollout:
         )
         if self._agent_env.get("_BENCHFLOW_SUBSCRIPTION_AUTH"):
             await self._planes.upload_subscription_auth(
-                self._env, agent_name, cred_home
+                self._env, agent_name, cred_home, cfg.primary_model
             )
         await self._planes.apply_web_tool_policy(
             self._env,
@@ -2321,7 +2474,7 @@ class Rollout:
             )
             if agent_env.get("_BENCHFLOW_SUBSCRIPTION_AUTH"):
                 await self._planes.upload_subscription_auth(
-                    self._env, role.agent, cred_home
+                    self._env, role.agent, cred_home, role.model
                 )
             await self._planes.apply_web_tool_policy(
                 self._env,
@@ -2657,8 +2810,10 @@ class Rollout:
                 self._loop_strategy_metadata(),
             ),
             provisioning=self._config.provisioning,
+            runtime=self._config.environment,
             runtime_image=self._config.runtime_image,
             workspace_hash=getattr(self, "_workspace_hash", None),
+            setup_hash=getattr(self, "_setup_hash", None),
             agent_version=getattr(self, "_agent_version", None),
             **self._usage_metrics,
         )

@@ -154,8 +154,10 @@ class RolloutResult:
         evolved_skills: dict[str, str] | None = None,
         source_provenance: dict[str, Any] | None = None,
         provisioning: str = "build",
+        runtime: str | None = None,
         runtime_image: str | None = None,
         workspace_hash: str | None = None,
+        setup_hash: str | None = None,
         agent_version: str | None = None,
         started_at: datetime | None = None,
         finished_at: datetime | None = None,
@@ -190,8 +192,10 @@ class RolloutResult:
         self.evolved_skills = evolved_skills
         self.source_provenance = source_provenance
         self.provisioning = provisioning
+        self.runtime = runtime
         self.runtime_image = runtime_image
         self.workspace_hash = workspace_hash
+        self.setup_hash = setup_hash
         self.agent_version = agent_version
         self.started_at = started_at
         self.finished_at = finished_at
