@@ -301,6 +301,7 @@ async def _start_env_and_upload(
     *,
     skip_start: bool = False,
     on_started: Callable[[], None] | None = None,
+    upload_oracle: bool = True,
 ) -> None:
     """Start environment and upload task files.
 
@@ -341,7 +342,7 @@ async def _start_env_and_upload(
     from benchflow.task.paths import SandboxPaths, TaskPaths
 
     paths = TaskPaths(task_path)
-    if paths.solution_dir.is_dir():
+    if upload_oracle and paths.solution_dir.is_dir():
         sandbox_paths = SandboxPaths()
         target_dir = (
             sandbox_paths.oracle_dir
@@ -405,6 +406,17 @@ async def _run_oracle(
         }
     ]
     return trajectory, "oracle"
+
+
+async def _configure_oracle_safe_directory(env: Any, workspace: str) -> None:
+    """Trust the task workspace without writing Git config into that workspace."""
+
+    await env.exec(
+        f"git config --system --add safe.directory {shlex.quote(workspace)} "
+        "2>/dev/null || true",
+        user="root",
+        timeout_sec=10,
+    )
 
 
 async def _publish_trajectory_for_verifier(

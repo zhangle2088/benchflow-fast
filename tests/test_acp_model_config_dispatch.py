@@ -114,6 +114,38 @@ async def test_codex_litellm_alias_uses_bare_model_for_set_model(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_codex_reasoning_effort_uses_advertised_model_variant(tmp_path):
+    """Guards the Phase 1 live-run fix after commit 66f63242.
+
+    codex-acp@0.0.45 encodes effort in its advertised model IDs rather than an
+    ACP effort config option, so ``--reasoning-effort`` must select the exact
+    model variant instead of failing before the first prompt.
+    """
+    mock_acp = _make_mocks(
+        config_options=[{"id": "fast-mode"}],
+        model_state={
+            "availableModels": [
+                {"modelId": "gpt-5.4-mini[low]"},
+                {"modelId": "gpt-5.4-mini[high]"},
+                {"modelId": "gpt-5.4-mini[xhigh]"},
+            ],
+            "currentModelId": "gpt-5.4-mini[high]",
+        },
+    )
+
+    await _connect(
+        mock_acp,
+        agent="codex-acp",
+        model="gpt-5.4-mini",
+        tmp_path=tmp_path,
+        reasoning_effort="xhigh",
+    )
+
+    mock_acp.set_model.assert_awaited_once_with("gpt-5.4-mini[xhigh]")
+    mock_acp.set_config_option.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_codex_with_model_option_uses_config_option(tmp_path):
     """When a future codex-acp advertises a 'model' config option (as Claude
     already does), capability-first routes through it — no registry change."""

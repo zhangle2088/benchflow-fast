@@ -74,16 +74,8 @@ launching this variant through a sandbox would raise
 declaration* statically, it does not open real egress on the secret-bearing host
 runner.
 
-## Deferred follow-ups
+## BFF status
 
-This variant is the documented placeholder for two **deferred** (documented, not
-built) pieces of work, tracked in `docs/integration-tiers.md` → "Deferred
-follow-ups":
-
-1. A real `--network-mode` CLI passthrough on `bench eval run`.
-2. `persist_sandbox_info` network-mode serialization into the rollout artifact,
-   which would let the lane move from a STATIC declaration check to an observed
-   egress-policy check.
-
-See `docs/integration-tiers.md` (network lane, Q3) and
-`docs/integration-review-rubric.md` (`V-NETWORK` gate, Reward-hacking checklist).
+This upstream integration fixture is retained as internal source material. BFF
+does not expose the upstream integration ladder or a public network-mode path;
+unsupported runtime network features continue to fail closed.

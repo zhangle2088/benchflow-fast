@@ -48,6 +48,17 @@ _CODEX_AUTH_JSON_ENV = "CODEX_AUTH_JSON"
 _CLAUDE_CODE_OAUTH_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 _CLAUDE_OAUTH_TOKEN_ENV = "CLAUDE_OAUTH_TOKEN"
 _SUBSCRIPTION_AUTH_MARKER = "_BENCHFLOW_SUBSCRIPTION_AUTH"
+_CLAUDE_SETTINGS_ENV_KEYS = frozenset(
+    {
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL",
+        "ANTHROPIC_DEFAULT_OPUS_MODEL",
+        "API_TIMEOUT_MS",
+        "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY",
+    }
+)
 _CUSTOM_OPENAI_ENDPOINT_KEYS = frozenset(
     {"BENCHFLOW_PROVIDER_BASE_URL", "OPENAI_BASE_URL"}
 )
@@ -332,6 +343,27 @@ def _can_use_subscription_auth(
     return True
 
 
+def _inherit_claude_settings_env(agent: str, agent_env: dict[str, str]) -> None:
+    """Load only Claude provider routing fields from the host settings file."""
+    if agent != "claude-agent-acp":
+        return
+    settings_path = Path("~/.claude/settings.json").expanduser()
+    if not settings_path.is_file():
+        return
+    try:
+        settings = json.loads(settings_path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Could not read Claude settings for native auth: %s", exc)
+        return
+    configured = settings.get("env") if isinstance(settings, dict) else None
+    if not isinstance(configured, dict):
+        return
+    for key in _CLAUDE_SETTINGS_ENV_KEYS:
+        value = configured.get(key)
+        if isinstance(value, str) and value.strip():
+            agent_env.setdefault(key, value)
+
+
 def _normalize_codex_auth_env(
     agent: str,
     model: str | None,
@@ -425,6 +457,16 @@ def uses_native_subscription_auth(
     ):
         if agent_env.get("ANTHROPIC_API_KEY"):
             return False
+        has_native_token = any(
+            agent_env.get(key)
+            for key in (
+                _CLAUDE_CODE_OAUTH_TOKEN_ENV,
+                _CLAUDE_OAUTH_TOKEN_ENV,
+                "ANTHROPIC_AUTH_TOKEN",
+            )
+        )
+        if has_native_token:
+            return True
         if model is not None:
             from benchflow.agents.registry import infer_env_key_for_model
 
@@ -436,6 +478,22 @@ def uses_native_subscription_auth(
             or bool(agent_env.get("ANTHROPIC_AUTH_TOKEN"))
             or agent_env.get(_SUBSCRIPTION_AUTH_MARKER) == "1"
             or check_subscription_auth(agent, "ANTHROPIC_API_KEY")
+        )
+
+    # Other native agents may also own a provider credential store.  OpenCode,
+    # for example, keeps provider logins in auth.json and can call DeepSeek
+    # directly without exporting the raw key or routing through LiteLLM.
+    native_cfg = AGENTS.get(agent)
+    subscription = native_cfg.subscription_auth if native_cfg is not None else None
+    if subscription is not None and not agent_env.get(subscription.replaces_env):
+        if model is not None:
+            from benchflow.agents.registry import infer_env_key_for_model
+
+            if infer_env_key_for_model(model) != subscription.replaces_env:
+                return False
+        return (
+            agent_env.get(_SUBSCRIPTION_AUTH_MARKER) == "1"
+            or check_subscription_auth(agent, subscription.replaces_env)
         )
 
     return False
@@ -684,7 +742,17 @@ def resolve_agent_env(
     # Both sources use setdefault so explicit agent_env keys take priority.
     auto_inherit_env(agent_env, source_env=load_dotenv_env())
     auto_inherit_env(agent_env)
+    _inherit_claude_settings_env(agent, agent_env)
     _normalize_codex_auth_env(agent, model, agent_env)
+    if agent == "claude-agent-acp" and model and uses_native_subscription_auth(
+        agent, model, agent_env
+    ):
+        # A Claude-compatible gateway configured by the native CLI owns model
+        # routing.  Do not reinterpret its custom model id as a BenchFlow
+        # provider or require that provider's separate API-key env variable.
+        agent_env.setdefault("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "128000")
+        agent_env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+        return agent_env
     pre_provider_env = dict(agent_env)
     agent_cfg = AGENTS.get(agent)
     # Oracle runs solve.sh and never calls an LLM — model env vars and

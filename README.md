@@ -1,174 +1,85 @@
-<div align="center">
-  <h1>BenchFlow</h1>
-  <p>The universal environment framework — a benchmark is just a frozen environment.</p>
-  <a href="https://pypi.org/project/benchflow/" target="_blank">
-    <img src="https://img.shields.io/badge/PyPI-benchflow-3775A9?style=for-the-badge&logo=pypi&logoColor=white" alt="PyPI package">
-  </a>
-  <a href="https://discord.gg/mZ9Rc8q8W3" target="_blank">
-    <img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord">
-  </a>
-</div>
+# BenchFlow Fast
 
-## What
+BenchFlow Fast（BFF）是一个基于 ACP 的 mounted-only Agent benchmark runner。
+它直接运行预构建通用镜像，把 task 提供的 `environment/workspace/` 独立复制后挂载
+进容器，不构建 task Dockerfile，必要时通过task setup.sh完成和初始化，全局仅build一次镜像，每次task仅为一次container run。
 
-BenchFlow is a universal environment framework: it runs AI agents against task environments and scores them through one hardened contract. **A benchmark is just a frozen environment** — point BenchFlow at any of them, drive it with *any* ACP agent, and run single-agent, multi-agent, or multi-round patterns over the same Scene-based lifecycle.
+本项目派生自 [BenchFlow](https://github.com/benchflow-ai/benchflow)，不是 BenchFlow官方发行版。
 
-- **Run any benchmark** — three-layer routing runs supported frameworks natively, translates unknown formats and proves equivalence with a parity gate, or runs a bespoke harness as-is; every layer emits one scored-trajectory contract. See [Run any benchmark](./docs/running-any-benchmark.md)
-- **Any ACP agent** — Gemini CLI, Claude Code, Codex, OpenCode, OpenHands, Pi, or your own
-- **Single + multi + progressive** — single-agent / multi-agent (coder + reviewer, simulated user) / multi-round with a Python `BaseUser` callback
-- **Loop strategies** — wrap any agent in a `--loop-strategy` (`verify-retry`, `self-review`); every rollout captures a per-iteration reward + token trajectory, so you can plot capability against cost (can a cheap model + loops match an expensive one at equal token spend?)
-- **`task.md` tasks** — one file (YAML frontmatter + prompt body) replaces the split `task.toml` + `instruction.md` layout; author with `bench tasks init` / `check` / `migrate` / `export`
-- **Hosted environments** — run external PrimeIntellect / Verifiers environments through `--source-env`, without converting them to BenchFlow tasks
-- **Sandboxes** — Docker locally, Apple Container on Apple Silicon Macs, Daytona for parallel cloud runs (orphaned sandboxes auto-reaped at eval start), Modal for serverless/GPU-backed task environments
-- **Hardened verifier** — defaults block BenchJack/Meerkat-style reward-hacking; tasks opt out per-feature
-- **Training-ready output** — every scored rollout emits ATIF (`trainer/atif.json`) and ADP (`trainer/adp.jsonl`) trajectory records next to the Verifiers/ORS (OpenReward) reward record
+BFF 使用独立 task 契约，仅支持：
 
-## Quickstart
+- Apple Container：Apple Silicon macOS；
+- Docker：Linux、Windows Docker Desktop/WSL2，以及未使用 Apple Container 的环境。
+
+Daytona、Modal、`auto` provisioning 和 task Dockerfile build 不属于 BFF 支持范围。
+
+## 安装
+
+安装要求 Python 3.12+：
 
 ```bash
-# Install or upgrade to the latest stable BenchFlow CLI
-uv tool install --python 3.12 --upgrade benchflow
-
-# Run a benchmark: any task source, any ACP agent, any sandbox
-export GEMINI_API_KEY=...            # or claude login / codex --login for subscription auth
-bench eval run \
-    --source-repo benchflow-ai/skillsbench --source-path tasks \
-    --agent gemini --model gemini-3.1-flash-lite-preview \
-    --sandbox docker
+uv tool install --python 3.12 --upgrade benchflow-fast
+bff --version
 ```
 
-Each run writes a per-task `result.json` (rewards + trajectory + token usage) and a job `summary.json` (pass-rate, cost, and — for looped runs — a pass@iteration convergence curve). New here? Start with [Getting started](./docs/getting-started.md), or paste the [agent quickstart prompt](./docs/agent-quickstart.md) into Claude Code / Codex / Gemini CLI and let it drive the whole thing.
-
-## Install
-
-Install or upgrade to the latest stable release from PyPI with `uv`:
+源码开发安装：
 
 ```bash
-uv tool install --python 3.12 --upgrade benchflow
+uv sync --locked
+uv run bff --help
 ```
 
-- Confirm with `bench --version`.
-- BenchFlow CLI releases require Python 3.12 or newer. Keep `--python 3.12`
-  in the install command so `uv` does not resolve an older Python-compatible
-  package that lacks the CLI entrypoints.
-- If you see `Executables already exist: bench, benchflow`, re-run with `uv tool install --python 3.12 --upgrade --force benchflow` to replace stale entrypoints from an older install.
-- For Daytona or Modal extras, install the relevant optional package, for example `uv tool install --python 3.12 --upgrade 'benchflow[sandbox-daytona]'`.
-
-Internal users wanting the newest preview from `main` install the [internal preview channel](./docs/release.md) (`uv tool install --python 3.12 --prerelease allow --upgrade benchflow`).
-
-**Requirements & auth.** Install [uv](https://docs.astral.sh/uv/); the
-`--python 3.12` flag lets it provision a compatible interpreter for the tool
-install. Set `DAYTONA_API_KEY` for Daytona or configure Modal auth for Modal;
-export an agent API key (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, …) or use
-subscription auth (`claude login` / `codex --login`). Provider-prefixed models
-may need provider-specific credentials; Azure Foundry uses `AZURE_API_KEY` +
-`AZURE_API_ENDPOINT`.
-
-## Documentation
-
-Start with [Getting started](./docs/getting-started.md), then [Concepts](./docs/concepts.md) for the mental model. Prefer to have an AI coding agent run the whole quickstart for you? Paste the [agent quickstart prompt](./docs/agent-quickstart.md) into Claude Code, Codex CLI, or Gemini CLI. Then by goal:
-
-| If you want to… | Read |
-|------------------|------|
-| Run an eval on an existing task | [Getting started](./docs/getting-started.md) |
-| Understand how BenchFlow runs *any* benchmark (the three-layer model) | [Run any benchmark](./docs/running-any-benchmark.md) |
-| Have an AI agent install + run the quickstart end to end | [Agent quickstart prompt](./docs/agent-quickstart.md) |
-| Understand Rollout / Scene / Role / Verifier | [Concepts](./docs/concepts.md) |
-| Author a new task | [Task authoring](./docs/task-authoring.md) |
-| Author a task in the native `task.md` format | [Native task.md authoring](./docs/task-authoring-task-md.md) |
-| Run a hosted PrimeIntellect / Verifiers environment | [CLI reference](./docs/reference/cli.md) |
-| Multi-agent: coder + reviewer, simulated user, BYOS, stateful envs | [Use cases](./docs/use-cases.md) |
-| Multi-round single-agent (progressive disclosure, oracle access) | [Progressive disclosure](./docs/progressive-disclosure.md) |
-| Skill evaluation (when the artifact is a skill, not a workspace) | [Skill eval](./docs/skill-eval.md) |
-| Understand the security model | [Sandbox hardening](./docs/sandbox-hardening.md) |
-| Use public vs internal preview SDK releases | [Release channels](./docs/release.md) |
-| CLI flags + commands | [CLI reference](./docs/reference/cli.md) |
-| Python API surface | [Python API reference](./docs/reference/python-api.md) |
-
-Notebooks and runnable example scripts live under [`docs/examples/`](./docs/examples/) so examples stay versioned with the docs that explain them.
-
-> **`bench agent` vs `bench eval adopt`.** `bench agent list` / `bench agent show`
-> inspect **registered AI agents** (the solver programs like Claude Code or
-> Gemini CLI). Onboarding a third-party benchmark into `benchmarks/<name>/` is a
-> separate workflow — `bench eval adopt <source>` scaffolds and drives the
-> conversion, and `bench eval adopt <name> --verify` parity-gates it. (The legacy
-> `bench agent create|run|verify` commands still work as deprecated aliases.)
-> See the [CLI reference](./docs/reference/cli.md#bench-eval-adopt) for details.
-
-## Benchmark task sources
-
-Benchmark datasets live in external Git repos and are referenced with two fields:
-
-```yaml
-# benchmarks/harvey-lab/harvey-lab-gemini-flash-lite.yaml
-source:
-  repo: benchflow-ai/benchmarks    # GitHub org/repo
-  path: datasets/harvey-lab/tasks  # optional subpath within repo
-  ref: main                         # optional branch/tag
-agent: gemini
-model: gemini/gemini-3.1-flash-lite-preview
-```
-
-Run any benchmark via the CLI:
+构建当前架构的本地通用镜像：
 
 ```bash
-# From a YAML config (shipped with the repo)
-bench eval run --config benchmarks/harvey-lab/harvey-lab-gemini-flash-lite.yaml
-
-# Inline — mirrors the YAML source fields
-bench eval run \
-    --source-repo benchflow-ai/skillsbench --source-path tasks \
-    --agent gemini --model gemini-3.1-flash-lite-preview --sandbox daytona --concurrency 64
+BFF_PLATFORMS=linux/arm64 images/universal-acp/build.sh --load
+# x86_64 主机改为 BFF_PLATFORMS=linux/amd64
 ```
 
-Repos are cloned and cached locally under `.cache/datasets/` on first use.
+多架构发布镜像为
+`ghcr.io/zhangle2088/benchflow-fast-acp:<version>`；正式实验优先使用 GitHub
+Release 记录的不可变 digest。
 
-Hosted environments are another source type. Instead of a repo, pass
-`--source-env` with the environment's pinned source version to run an external
-PrimeIntellect / Verifiers environment on its own native harness — BenchFlow
-preserves the hosted identity (`env_uid`, `hub_url`) and still writes the shared
-rollout output contract. See the [CLI reference](./docs/reference/cli.md) for
-the full hosted-environment command shape.
-
-Downstream projects should depend on the public PyPI release by default. For
-internal validation before the next public release, install or lock the internal
-preview channel with prereleases enabled; see [Release channels](./docs/release.md).
-
-## Authoring tasks
-
-A task is one `task.md` (YAML frontmatter for config + a markdown prompt body)
-plus `environment/` and `verifier/` sidecars. The `bench tasks` commands cover
-the authoring lifecycle:
+## 运行
 
 ```bash
-bench tasks init my-task                 # scaffold a task.md package under tasks/
-bench tasks check tasks/my-task          # validate (default --level structural)
-bench tasks migrate legacy-task/ --remove-legacy  # convert old split packages to task.md
-bench tasks export tasks/my-task out/             # write a compatibility export + loss report
+uv run bff eval run \
+  --tasks-dir /path/to/tasks/offer-letter-generator \
+  --agent codex-acp \
+  --model gpt-5.4-mini \
+  --skill-mode with-skill \
+  --sandbox apple-container \
+  --runtime-image benchflow-fast-acp:dev \
+  --jobs-dir /path/to/sci-eval/jobs
 ```
 
-See [Native task.md authoring](./docs/task-authoring-task-md.md) and the
-[task standard](./docs/task-standard.md).
+Docker 只需将 `--sandbox` 改为 `docker`。`bff` 与 `benchflow-fast` 语义相同；不要传
+`--provisioning`。每个 rollout 的最终 workspace 位于
+`artifacts/workspace/`，setup 审计位于 `setup/`。
 
-## Featured
+## Task 结构
 
-- **Progressive disclosure on SWE-bench Pro** — the `BaseUser` abstraction drives a multi-round rollout: terse round-0 prompt → failing-test hints → full spec. 5/5 oracle on Daytona, runnable demo at [`docs/examples/swebench_pro_progressive_disclosure.ipynb`](./docs/examples/swebench_pro_progressive_disclosure.ipynb). See [Progressive disclosure](./docs/progressive-disclosure.md).
+```text
+tasks/<task-id>/
+  task.md
+  environment/
+    workspace/          # 必需
+    setup.sh            # 可选
+    skills/             # 可选，仅 with-skill 注入
+  oracle/
+  verifier/
+```
 
-## Audience
+`task.md` 必须声明绝对、非根的 `sandbox.workdir`。workspace 不得包含 symlink、
+特殊文件、oracle、verifier、skills 或 credential。可用
+`sandbox.required_executables` 声明镜像必须预装的命令；BFF 会在 setup 和 Agent
+启动前探测。
 
-- **Eval researchers / paper writers** → [Getting started](./docs/getting-started.md) → [Concepts](./docs/concepts.md) → [Use cases](./docs/use-cases.md)
-- **Task authors** → [Task authoring](./docs/task-authoring.md) → [Sandbox hardening](./docs/sandbox-hardening.md)
-- **Agent builders integrating with benchflow** → [Concepts](./docs/concepts.md) → [Python API reference](./docs/reference/python-api.md) → [`benchflow.agents.registry`](./src/benchflow/agents/registry.py)
-- **External benchmark adapters** → [Task authoring](./docs/task-authoring.md) → [Progressive disclosure](./docs/progressive-disclosure.md#comparison-with-multi-agent-simulated-user)
-
-## Contributing
-
-PRs welcome. Open against `main`. CI runs ruff + tests on every PR; please run `ruff check .` and `pytest tests/` locally first.
-
-Release channels are documented in [Release channels](./docs/release.md). In
-short: merges to `main` publish an internal preview after CI passes, while a
-matching release tag publishes the public release.
+完整安装、task 编写、认证、runtime 选择与故障排查见
+[BenchFlow Fast 使用指南](docs/benchflow-fast.md)。架构与发布门槛见
+[设计方案](docs/benchflow-fast-design.md)，发布与安装见
+[Release](docs/release.md)。
 
 ## License
 
-Apache-2.0.
+Apache-2.0。保留原 BenchFlow 项目的版权与 attribution。

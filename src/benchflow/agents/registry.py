@@ -420,6 +420,9 @@ class HostAuthFile:
 
     host_path: str  # Path on host, e.g. "~/.claude/.credentials.json"
     container_path: str  # Destination in container (may use {home} placeholder)
+    model_provider_only: bool = False
+    # For multi-provider stores (OpenCode), copy only the provider selected by
+    # the rollout model instead of exposing unrelated credentials.
 
 
 @dataclass
@@ -716,6 +719,17 @@ AGENTS: dict[str, AgentConfig] = {
         env_mapping={
             "BENCHFLOW_PROVIDER_BASE_URL": "OPENAI_BASE_URL",
         },
+        subscription_auth=SubscriptionAuth(
+            replaces_env="DEEPSEEK_API_KEY",
+            detect_file="~/.local/share/opencode/auth.json",
+            files=[
+                HostAuthFile(
+                    "~/.local/share/opencode/auth.json",
+                    "{home}/.local/share/opencode/auth.json",
+                    model_provider_only=True,
+                ),
+            ],
+        ),
         disallow_web_tools_setup_cmd=_json_settings_merge(
             "$BENCHFLOW_AGENT_HOME/.config/opencode/opencode.json",
             'd.setdefault("tools",{})["webfetch"]=False',

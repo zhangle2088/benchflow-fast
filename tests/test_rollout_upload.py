@@ -434,6 +434,47 @@ async def test_rollout_setup_strips_task_skills_from_no_skills_build_context(
 
 
 @pytest.mark.asyncio
+async def test_apple_build_task_copy_stays_out_of_private_tmp(tmp_path: Path) -> None:
+    """Guards Phase 1 commit 7dc2e859 against empty Apple build contexts."""
+    task = tmp_path / "task"
+    (task / "environment" / "skills" / "alpha").mkdir(parents=True)
+    (task / "environment" / "skills" / "alpha" / "SKILL.md").write_text(
+        "# Alpha\n"
+    )
+    (task / "environment" / "workspace").mkdir()
+    (task / "environment" / "workspace" / "input.txt").write_text("input\n")
+    (task / "environment" / "Dockerfile").write_text(
+        "FROM alpine:3.20\nCOPY workspace/ /root/\n"
+    )
+    (task / "instruction.md").write_text("solve\n")
+    (task / "task.toml").write_text('version = "1.0"\n')
+
+    env = MagicMock()
+    planes = MagicMock()
+    planes.resolve_locked_paths.return_value = []
+    planes.resolve_agent_env.return_value = {}
+    planes.agent_launch.return_value = "oracle"
+    planes.create_environment.return_value = env
+
+    rollout = Rollout(
+        RolloutConfig.from_legacy(
+            task_path=task,
+            agent="oracle",
+            environment="apple-container",
+            provisioning="build",
+            jobs_dir=tmp_path / "jobs",
+            planes=planes,
+        )
+    )
+    await rollout.setup()
+
+    assert rollout._task_tmp.parent == task.parent
+    assert rollout._task_tmp.name.startswith(".benchflow-task-")
+    assert (rollout._effective_task_path / "environment/workspace/input.txt").is_file()
+    assert not (rollout._effective_task_path / "environment/skills").exists()
+
+
+@pytest.mark.asyncio
 async def test_rollout_setup_includes_task_skills_without_declared_mount(
     tmp_path: Path,
 ) -> None:
@@ -702,9 +743,12 @@ def test_result_json_includes_sandbox_id(tmp_path: Path) -> None:
 async def test_rollout_result_falls_back_to_env_sandbox_id_after_start_failure(
     tmp_path: Path,
 ) -> None:
-    """Guards the fix from PR #563 for issue #554: if Daytona creates the
-    provider sandbox and then fails later in start(), result.json still records
-    env.sandbox_id even though the rollout on_started callback never ran."""
+    """Guards PR #563 against the regression introduced by commit 7dc2e859.
+
+    If Daytona creates the provider sandbox and then fails later in start(),
+    result.json still records env.sandbox_id even though the rollout on_started
+    callback never ran and mounted-runtime metadata was never initialized.
+    """
     from datetime import datetime
 
     rollout_dir = tmp_path / "rollout"

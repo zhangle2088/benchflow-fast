@@ -5,10 +5,10 @@ on:
     tags:
       - "v*"
 
-# PyPI Trusted Publishing uses OIDC, and GitHub Releases need contents: write.
 permissions:
   contents: write
   id-token: write
+  packages: write
 
 concurrency:
   group: public-release-${{ github.ref_name }}
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish public release
+    name: Publish BenchFlow Fast
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: pypi-public
@@ -40,7 +40,7 @@ jobs:
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           tag_commit="$(git rev-parse HEAD)"
           if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
-            echo "::error::Public release tag ${{ github.ref_name }} points to $tag_commit, which is not on origin/main."
+            echo "::error::Release tag ${{ github.ref_name }} is not on origin/main."
             exit 1
           fi
 
@@ -50,34 +50,66 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: uv run --with packaging --no-project python tools/release_version.py public-release
 
-      - name: Build distributions
+      - name: Build Python distributions
         run: uv build --no-sources
 
-      - name: Check distributions
+      - name: Check Python distributions
         run: uv run --with twine --no-project twine check dist/*
 
-      - name: Publish public release
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@96fe6ef7f33517b61c61be40b68a1882f3264fb8  # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c  # v4
+
+      - name: Build and publish runtime image
+        id: runtime_image
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a  # v7
+        with:
+          context: .
+          file: images/universal-acp/Dockerfile
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: |
+            ghcr.io/zhangle2088/benchflow-fast-acp:${{ steps.version.outputs.version }}
+            ghcr.io/zhangle2088/benchflow-fast-acp:latest
+
+      - name: Publish Python package
         run: uv publish
 
       - name: Create or update GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ steps.runtime_image.outputs.digest }}
         run: |
           tag="${{ github.ref_name }}"
+          image="ghcr.io/zhangle2088/benchflow-fast-acp"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
             gh release create "$tag" dist/* \
-              --title "benchflow ${{ steps.version.outputs.version }}" \
+              --title "BenchFlow Fast ${{ steps.version.outputs.version }}" \
               --generate-notes \
+              --notes "Runtime image: ${image}@${IMAGE_DIGEST}" \
               --verify-tag
           fi
 
       - name: Summarize release
+        env:
+          IMAGE_DIGEST: ${{ steps.runtime_image.outputs.digest }}
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## Public release published
+          ## BenchFlow Fast published
 
-          Published \`benchflow==${{ steps.version.outputs.version }}\` to PyPI
-          and created GitHub release \`${{ github.ref_name }}\`.
+          - Python: `benchflow-fast==${{ steps.version.outputs.version }}`
+          - Runtime: `ghcr.io/zhangle2088/benchflow-fast-acp@${IMAGE_DIGEST}`
+          - Platforms: `linux/arm64`, `linux/amd64`
+          - GitHub Release: `${{ github.ref_name }}`
           EOF

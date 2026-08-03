@@ -319,6 +319,23 @@ class AppleContainerSandbox(BaseSandbox):
                     ["--mount", f"type=bind,source={logs_dir},target=/logs"]
                 )
 
+            for mount in self.bind_mounts:
+                source = mount.source.resolve()
+                target = PurePosixPath(mount.target)
+                if mount.read_only:
+                    raise ValueError(
+                        "BFF requires a read-write workspace bind mount"
+                    )
+                if not source.is_dir():
+                    raise ValueError(f"bind mount source is not a directory: {source}")
+                if not target.is_absolute() or target == PurePosixPath("/"):
+                    raise ValueError(f"unsafe bind mount target: {mount.target!r}")
+                if target == PurePosixPath("/logs"):
+                    raise ValueError("bind mount target /logs is reserved by BenchFlow")
+                cmd_args.extend(
+                    ["--mount", f"type=bind,source={source},target={target}"]
+                )
+
             cmd_args.extend(
                 [
                     "--entrypoint",
@@ -587,29 +604,30 @@ class AppleContainerSandbox(BaseSandbox):
             self._release_run_slot()
 
     def _mounted_host_path(self, container_path: str) -> Path | None:
-        """Map a container path to a host path when it is under ``/logs``."""
+        """Map a container path to a host path when it is bind-mounted."""
 
-        if not self.rollout_paths:
-            return None
         path = PurePosixPath(container_path)
-        prefix = PurePosixPath("/logs")
         if not path.is_absolute():
             return None
-        if path == prefix:
-            rel_parts: tuple[str, ...] = ()
-        elif path.parts[: len(prefix.parts)] == prefix.parts:
-            rel_parts = path.parts[len(prefix.parts) :]
-        else:
-            return None
-        if any(part == ".." for part in rel_parts):
-            raise ValueError(f"Unsafe mounted path escapes /logs: {container_path!r}")
-
-        host_root = self.rollout_paths.rollout_dir.resolve()
-        candidate = host_root.joinpath(*rel_parts).resolve(strict=False)
-        try:
-            candidate.relative_to(host_root)
-        except ValueError as exc:
-            raise ValueError(
-                f"Unsafe mounted path escapes /logs: {container_path!r}"
-            ) from exc
-        return candidate
+        roots: list[tuple[PurePosixPath, Path]] = []
+        if self.rollout_paths:
+            roots.append((PurePosixPath("/logs"), self.rollout_paths.rollout_dir))
+        roots.extend((PurePosixPath(mount.target), mount.source) for mount in self.bind_mounts)
+        roots.sort(key=lambda item: len(item[0].parts), reverse=True)
+        for prefix, host in roots:
+            if path == prefix:
+                rel_parts: tuple[str, ...] = ()
+            elif path.parts[: len(prefix.parts)] == prefix.parts:
+                rel_parts = path.parts[len(prefix.parts) :]
+            else:
+                continue
+            if any(part == ".." for part in rel_parts):
+                raise ValueError(f"Unsafe mounted path: {container_path!r}")
+            host_root = host.resolve()
+            candidate = host_root.joinpath(*rel_parts).resolve(strict=False)
+            try:
+                candidate.relative_to(host_root)
+            except ValueError as exc:
+                raise ValueError(f"Unsafe mounted path: {container_path!r}") from exc
+            return candidate
+        return None

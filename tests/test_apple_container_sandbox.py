@@ -22,6 +22,7 @@ from benchflow.sandbox.apple_container import (
     _kalloc_headroom,
     _parse_version,
 )
+from benchflow.sandbox.protocol import BindMount
 from benchflow.task.config import NetworkMode, SandboxConfig
 from benchflow.task.paths import RolloutPaths
 
@@ -44,6 +45,7 @@ def make_sandbox(tmp_path):
         allow_internet: bool = True,
         network_mode: NetworkMode = NetworkMode.PUBLIC,
         session_id: str = "sess-001",
+        bind_mounts: list[BindMount] | None = None,
     ) -> AppleContainerSandbox:
         index = len(sandboxes)
         env_dir = tmp_path / f"environment-{index}"
@@ -67,6 +69,7 @@ def make_sandbox(tmp_path):
                 session_id=session_id,
                 rollout_paths=paths,
                 task_env_config=config,
+                bind_mounts=bind_mounts,
             )
         sandboxes.append(sandbox)
         return sandbox
@@ -242,6 +245,27 @@ class TestDefinitionAndBuild:
 
 
 class TestStartAndLifecycle:
+    @pytest.mark.asyncio
+    async def test_start_mounts_rollout_private_workspace(self, make_sandbox, tmp_path):
+        workspace = tmp_path / "mounted-workspace"
+        workspace.mkdir()
+        sandbox = make_sandbox(
+            image="benchflow-fast-acp:dev-arm64",
+            bind_mounts=[BindMount(workspace, "/workspace")],
+        )
+        with (
+            patch.object(apple_mod, "_require_kalloc_headroom"),
+            patch.object(
+                apple_mod, "_run_cli", new_callable=AsyncMock, return_value=_success()
+            ) as run,
+        ):
+            await sandbox.start(force_build=False)
+
+        launch = run.await_args_list[0].args
+        joined = "\n".join(launch)
+        assert f"source={workspace.resolve()},target=/workspace" in joined
+        assert "benchflow-fast-acp:dev-arm64" in launch
+
     @pytest.mark.asyncio
     async def test_start_uses_detach_and_only_mounts_logs(self, make_sandbox):
         """Guards PR #936 against task-source and skills host mutation."""

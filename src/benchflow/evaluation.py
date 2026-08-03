@@ -254,6 +254,17 @@ class RetryConfig:
         category: str | None = None,
     ) -> bool:
         """Check if an error is retryable."""
+        if error and any(
+            marker in error.lower()
+            for marker in (
+                "bff task contract validation failed",
+                "bff setup failed",
+                "bff setup timed out",
+            )
+        ):
+            # These are deterministic task-authoring failures.  Retrying cannot
+            # repair the contract or setup script and only repeats side effects.
+            return False
         category = category or classify_error(error)
         if not category:
             return False
@@ -483,6 +494,8 @@ class EvaluationConfig:
     model: str | None = None
     reasoning_effort: str | None = None
     environment: str = "docker"
+    provisioning: str = "build"
+    runtime_image: str | None = None
     concurrency: int = 4
     build_concurrency: int | None = None
     prompts: list[str | None] | None = None
@@ -492,6 +505,7 @@ class EvaluationConfig:
     sandbox_user: str | None = "agent"
     sandbox_locked_paths: list[str] | None = None
     sandbox_setup_timeout: int = 120
+    setup_timeout: int = 300
     skip_agent_install: bool = False
     agent_idle_timeout: int | None = 600
     context_root: str | None = None
@@ -533,11 +547,19 @@ class EvaluationConfig:
             normalize_sandbox_user,
         )
         from benchflow.agents.registry import AGENTS
+        from benchflow.provisioning import normalize_provisioning
 
         self.agent = normalize_agent_name(self.agent)
+        self.provisioning = normalize_provisioning(self.provisioning)
+        if self.runtime_image is not None:
+            self.runtime_image = self.runtime_image.strip()
+            if not self.runtime_image:
+                raise ValueError("runtime_image must be a non-empty image reference")
         self.reasoning_effort = normalize_reasoning_effort(self.reasoning_effort)
         self.sandbox_user = normalize_sandbox_user(self.sandbox_user)
         self.agent_idle_timeout = normalize_agent_idle_timeout(self.agent_idle_timeout)
+        if self.setup_timeout < 1:
+            raise ValueError("setup_timeout must be >= 1")
         self.usage_tracking = UsageTrackingConfig.coerce(self.usage_tracking)
         self.skill_mode = normalize_skill_mode(self.skill_mode)
         if isinstance(self.loop_strategy, str):
@@ -848,6 +870,7 @@ class Evaluation:
         sandbox_user = raw.get("sandbox_user", "agent")
         sandbox_locked_paths = raw.get("sandbox_locked_paths")
         sandbox_setup_timeout = raw.get("sandbox_setup_timeout", 120)
+        setup_timeout = raw.get("setup_timeout", 300)
 
         agent_name = raw.get("agent", DEFAULT_AGENT)
         # Optional environment-plane manifest path. Keeps YAML and CLI in
@@ -864,6 +887,8 @@ class Evaluation:
             model=effective_model(agent_name, raw.get("model")),
             reasoning_effort=raw.get("reasoning_effort"),
             environment=raw.get("environment", "docker"),
+            provisioning=raw.get("provisioning", "build"),
+            runtime_image=raw.get("runtime_image"),
             concurrency=raw.get("concurrency", 4),
             build_concurrency=raw.get("build_concurrency"),
             prompts=prompts,
@@ -873,6 +898,7 @@ class Evaluation:
             sandbox_user=sandbox_user,
             sandbox_locked_paths=sandbox_locked_paths,
             sandbox_setup_timeout=sandbox_setup_timeout,
+            setup_timeout=setup_timeout,
             skip_agent_install=bool(raw.get("skip_install", False)),
             agent_idle_timeout=raw.get(
                 "agent_idle_timeout_sec", raw.get("agent_idle_timeout", 600)
@@ -940,6 +966,7 @@ class Evaluation:
         sandbox_user = raw.get("sandbox_user", "agent")
         sandbox_locked_paths = raw.get("sandbox_locked_paths")
         sandbox_setup_timeout = raw.get("sandbox_setup_timeout", 120)
+        setup_timeout = raw.get("setup_timeout", 300)
 
         # Map legacy include/exclude task filters. Accept both singular and
         # plural spellings ("include"/"includes", "exclude"/"excludes") so
@@ -962,6 +989,8 @@ class Evaluation:
                 "reasoning_effort", raw.get("reasoning_effort")
             ),
             environment=environment,
+            provisioning=raw.get("provisioning", "build"),
+            runtime_image=raw.get("runtime_image"),
             concurrency=concurrency,
             agent_env=agent_env,
             retry=RetryConfig(max_retries=max(0, max_retries)),
@@ -969,6 +998,7 @@ class Evaluation:
             sandbox_user=sandbox_user,
             sandbox_locked_paths=sandbox_locked_paths,
             sandbox_setup_timeout=sandbox_setup_timeout,
+            setup_timeout=setup_timeout,
             skip_agent_install=bool(agent_cfg.get("skip_install", False)),
             agent_idle_timeout=raw.get(
                 "agent_idle_timeout_sec", raw.get("agent_idle_timeout", 600)
@@ -1001,8 +1031,14 @@ class Evaluation:
         """
         from benchflow._utils.task_authoring import task_document_parse_error
 
+        def is_runnable_task(path: Path) -> bool:
+            if self._config.provisioning != "mounted":
+                return _is_task_dir(path)
+            task_md = path / "task.md"
+            return task_md.is_file() and task_document_parse_error(task_md) is None
+
         # A valid task at the root → that IS the whole job (single-task input).
-        if _is_task_dir(self._tasks_dir):
+        if is_runnable_task(self._tasks_dir):
             if self._tasks_dir.name in self._config.exclude_tasks:
                 return []
             if (
@@ -1025,7 +1061,7 @@ class Evaluation:
                 continue
             if self._config.include_tasks and d.name not in self._config.include_tasks:
                 continue
-            if _is_task_dir(d):
+            if is_runnable_task(d):
                 selected.append(d)
                 continue
             task_md = d / "task.md"
@@ -1225,12 +1261,15 @@ class Evaluation:
             jobs_dir=str(self._jobs_dir),
             concurrency=cfg.concurrency,
             environment=cfg.environment,
+            provisioning=cfg.provisioning,
+            runtime_image=cfg.runtime_image,
             environment_manifest=environment_manifest,
             config_override=cfg.config_override,
             skills_dir=skills_dir,
             sandbox_user=cfg.sandbox_user,
             sandbox_locked_paths=cfg.sandbox_locked_paths,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,
+            setup_timeout=cfg.setup_timeout,
             skip_agent_install=cfg.skip_agent_install,
             agent_idle_timeout=cfg.agent_idle_timeout,
             context_root=cfg.context_root,
@@ -1275,10 +1314,13 @@ class Evaluation:
             jobs_dir=str(self._jobs_dir),
             concurrency=cfg.concurrency,
             environment=cfg.environment,
+            provisioning=cfg.provisioning,
+            runtime_image=cfg.runtime_image,
             skills_dir=cfg.skills_dir,
             sandbox_user=cfg.sandbox_user,
             sandbox_locked_paths=cfg.sandbox_locked_paths,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,
+            setup_timeout=cfg.setup_timeout,
             agent_idle_timeout=cfg.agent_idle_timeout,
             context_root=cfg.context_root,
             base_image_override=cfg.base_image_override,

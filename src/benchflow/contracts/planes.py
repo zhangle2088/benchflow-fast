@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from benchflow.environment.manifest import EnvironmentManifest
+from benchflow.sandbox.protocol import BindMount
 
 
 @runtime_checkable
@@ -51,6 +52,8 @@ class RolloutPlanes(Protocol):
         *,
         preserve_agent_network: bool,
         environment_manifest: EnvironmentManifest | None,
+        runtime_image: str | None = None,
+        bind_mounts: list[BindMount] | None = None,
     ) -> Any: ...
 
     def manifest_environment(

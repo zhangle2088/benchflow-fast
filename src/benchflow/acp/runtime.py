@@ -176,7 +176,11 @@ def _codex_reasoning_effort(model_id: str) -> str:
     return model_id.rsplit("[", 1)[1][:-1]
 
 
-def _codex_session_model_id(model: str, session: object | None) -> str:
+def _codex_session_model_id(
+    model: str,
+    session: object | None,
+    reasoning_effort: str | None = None,
+) -> str:
     """Map a bare Codex model to the exact ACP modelId returned by session/new.
 
     ``@agentclientprotocol/codex-acp`` validates ``session/set_model`` against
@@ -186,19 +190,23 @@ def _codex_session_model_id(model: str, session: object | None) -> str:
     """
     state = getattr(session, "model_state", None)
     if not isinstance(state, dict):
-        return model
+        return f"{model}[{reasoning_effort}]" if reasoning_effort else model
 
     requested_name = _codex_model_name(model)
     current_model = state.get("currentModelId")
     if (
         isinstance(current_model, str)
         and _codex_model_name(current_model) == requested_name
+        and (
+            not reasoning_effort
+            or _codex_reasoning_effort(current_model) == reasoning_effort
+        )
     ):
         return current_model
 
     available = state.get("availableModels")
     if not isinstance(available, list):
-        return model
+        return f"{model}[{reasoning_effort}]" if reasoning_effort else model
     candidates = [
         entry.get("modelId")
         for entry in available
@@ -207,7 +215,23 @@ def _codex_session_model_id(model: str, session: object | None) -> str:
         and _codex_model_name(entry["modelId"]) == requested_name
     ]
     if not candidates:
-        return model
+        return f"{model}[{reasoning_effort}]" if reasoning_effort else model
+
+    if reasoning_effort:
+        for candidate in candidates:
+            if _codex_reasoning_effort(candidate) == reasoning_effort:
+                return candidate
+        available_efforts = sorted(
+            {
+                effort
+                for candidate in candidates
+                if (effort := _codex_reasoning_effort(candidate))
+            }
+        )
+        raise RuntimeError(
+            f"Codex ACP did not advertise reasoning_effort={reasoning_effort!r} "
+            f"for model {requested_name!r}; available efforts: {available_efforts!r}"
+        )
 
     preferred_efforts = ("medium", "high", "low", "minimal", "none")
     for effort in preferred_efforts:
@@ -286,11 +310,12 @@ def _select_acp_model_id(
     model: str,
     agent: str,
     session: object | None,
+    reasoning_effort: str | None = None,
 ) -> str:
     """Return the concrete modelId to send through ACP session/set_model."""
     formatted = _format_acp_model(model, agent)
     if agent == "codex-acp":
-        return _codex_session_model_id(formatted, session)
+        return _codex_session_model_id(formatted, session, reasoning_effort)
     return formatted
 
 
@@ -466,7 +491,12 @@ async def _configure_acp_session(
         )
     elif model:
         acp_model_input = _resolve_acp_model_input(agent, model, agent_env)
-        acp_model_id = _select_acp_model_id(acp_model_input, agent, session)
+        acp_model_id = _select_acp_model_id(
+            acp_model_input,
+            agent,
+            session,
+            reasoning_effort if agent == "codex-acp" else None,
+        )
         model_option_id = _resolve_acp_model_option_id(agent_cfg, session)
         if model_option_id:
             # Capability-first: the agent advertises a model config option (or
@@ -491,6 +521,11 @@ async def _configure_acp_session(
             )
 
     if not reasoning_effort:
+        return
+    if agent == "codex-acp" and model:
+        # codex-acp@0.0.45 exposes reasoning effort as part of its advertised
+        # model IDs (for example ``gpt-5.4-mini[xhigh]``), not as a separate
+        # session config option. The model-selection call above applied it.
         return
     if not agent_cfg or not agent_cfg.acp_effort_config_id:
         raise RuntimeError(

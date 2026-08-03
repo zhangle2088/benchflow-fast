@@ -138,9 +138,12 @@ async def test_install_agent_honors_skip_agent_install(tmp_path, monkeypatch):
     install_agent_mock.assert_not_awaited()
     setup_sandbox_user_mock.assert_awaited_once()
     write_credential_files_mock.assert_awaited_once()
-    assert write_credential_files_mock.await_args.args[3] is None
+    # Skipping binary installation must retain the registry configuration so
+    # credential, provider, skill-path, and ACP setup still run correctly for
+    # agents preinstalled in a universal image.
+    assert write_credential_files_mock.await_args.args[3].name == "claude-agent-acp"
     deploy_skills_mock.assert_awaited_once()
-    assert trial._agent_cfg is None
+    assert trial._agent_cfg.name == "claude-agent-acp"
     assert trial._agent_cwd == "/home/agent"
 
 

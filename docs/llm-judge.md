@@ -483,5 +483,4 @@ criterion, aggregates, and writes `reward.json` — no scripting required.
 
 - [Concepts](./concepts.md) — the five primitives including Verifier
 - [Task authoring](./task-authoring-task-md.md) — `task.md` frontmatter, `verifier/`, verifier contract
-- [Running benchmarks](./running-benchmarks.md) — Harvey LAB uses LLM-as-judge
 - [Python API reference](./reference/python-api.md) — `LLMJudgeRewardFunc` and friends

@@ -288,6 +288,21 @@ def eval_run(
         str | None,
         typer.Option("--sandbox", help=f"Sandbox: {providers_phrase()}"),
     ] = None,
+    provisioning: Annotated[
+        str,
+        typer.Option(
+            "--provisioning",
+            help="Environment preparation: build or mounted.",
+            hidden=True,
+        ),
+    ] = "build",
+    runtime_image: Annotated[
+        str | None,
+        typer.Option(
+            "--runtime-image",
+            help="Prebuilt image used by mounted provisioning.",
+        ),
+    ] = None,
     usage_tracking: Annotated[
         str | None,
         typer.Option(
@@ -408,6 +423,13 @@ def eval_run(
             help="Timeout (seconds) for sandbox user setup inside the environment.",
         ),
     ] = 120,
+    setup_timeout: Annotated[
+        int,
+        typer.Option(
+            "--setup-timeout",
+            help="Timeout (seconds) for a BFF task's environment/setup.sh.",
+        ),
+    ] = 300,
     context_root: Annotated[
         Path | None,
         typer.Option(
@@ -602,6 +624,8 @@ def eval_run(
         model=model,
         reasoning_effort=reasoning_effort,
         environment=environment,
+        provisioning=provisioning,
+        runtime_image=runtime_image,
         usage_tracking=usage_tracking,
         environment_manifest=environment_manifest,
         state=state,
@@ -616,6 +640,7 @@ def eval_run(
         jobs_dir=jobs_dir,
         sandbox_user=sandbox_user,
         sandbox_setup_timeout=sandbox_setup_timeout,
+        setup_timeout=setup_timeout,
         context_root=context_root,
         base_image_override=base_image_override,
         skills_dir=skills_dir,
@@ -890,6 +915,9 @@ def _run_config_file_eval(plan: "EvalPlan") -> None:
             j._config.reasoning_effort = plan.eval_reasoning_effort
         if req.environment is not None:
             j._config.environment = plan.eval_environment
+        j._config.provisioning = req.provisioning
+        j._config.runtime_image = req.runtime_image
+        j._config.setup_timeout = req.setup_timeout
         j._config.agent_env = {**j._config.agent_env, **plan.parsed_env}
         j._config.sandbox_user = normalize_sandbox_user(j._config.sandbox_user)
         if req.jobs_dir is not None:

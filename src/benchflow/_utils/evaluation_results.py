@@ -88,6 +88,12 @@ def rollout_result_payload(
             partial_trajectory=result.partial_trajectory,
             trajectory_source=result.trajectory_source,
         ),
+        "provisioning": result.provisioning,
+        "runtime": result.runtime,
+        "runtime_image": result.runtime_image,
+        "workspace_hash": result.workspace_hash,
+        "setup_hash": result.setup_hash,
+        "agent_version": result.agent_version,
         **(
             {"reward_events": [reward_event_to_dict(event) for event in reward_events]}
             if reward_events

@@ -145,6 +145,7 @@ def _write_config(
     context_root: str | Path | None,
     sandbox_locked_paths: list[str] | None = None,
     sandbox_setup_timeout: int = 120,
+    setup_timeout: int = 300,
     skip_agent_install: bool = False,
     timeout: int,
     started_at: datetime,
@@ -161,6 +162,10 @@ def _write_config(
     environment_manifest: EnvironmentManifest | None = None,
     config_override: dict | None = None,
     loop_strategy: LoopStrategySpec | None = None,
+    provisioning: str = "build",
+    runtime_image: str | None = None,
+    workspace_hash: str | None = None,
+    setup_hash: str | None = None,
 ) -> None:
     """Write config.json to rollout_dir with secrets filtered out."""
     from benchflow.acp.selection import selected_acp_transport
@@ -181,6 +186,10 @@ def _write_config(
         "model": model,
         "reasoning_effort": reasoning_effort,
         "environment": environment,
+        "provisioning": provisioning,
+        "runtime_image": runtime_image,
+        "workspace_hash": workspace_hash,
+        "setup_hash": setup_hash,
         "acp_transport": selected_acp_transport(
             agent=agent,
             environment=environment,
@@ -190,6 +199,7 @@ def _write_config(
         "sandbox_user": sandbox_user,
         "sandbox_locked_paths": sandbox_locked_paths,
         "sandbox_setup_timeout": sandbox_setup_timeout,
+        "setup_timeout": setup_timeout,
         "skip_install": skip_agent_install,
         "agent_install_timeout": None
         if skip_agent_install
@@ -294,6 +304,12 @@ def _build_rollout_result(
     skill_policy: TaskSkillPolicy | None = None,
     sandbox_id: str | None = None,
     loop: dict[str, Any] | None = None,
+    provisioning: str = "build",
+    runtime: str | None = None,
+    runtime_image: str | None = None,
+    workspace_hash: str | None = None,
+    setup_hash: str | None = None,
+    agent_version: str | None = None,
 ) -> RolloutResult:
     """Build RolloutResult and write result.json, timing.json, prompts.json, trajectory.
 
@@ -349,6 +365,12 @@ def _build_rollout_result(
         trajectory_source=trajectory_source,
         evolved_skills=evolved_skills,
         source_provenance=source_provenance,
+        provisioning=provisioning,
+        runtime=runtime,
+        runtime_image=runtime_image,
+        workspace_hash=workspace_hash,
+        setup_hash=setup_hash,
+        agent_version=agent_version,
         started_at=started_at,
         finished_at=finished_at,
     )
@@ -391,6 +413,12 @@ def _build_rollout_result(
         "agent": result.agent,
         "agent_name": result.agent_name,
         "model": result.model,
+        "provisioning": result.provisioning,
+        "runtime": result.runtime,
+        "runtime_image": result.runtime_image,
+        "workspace_hash": result.workspace_hash,
+        "setup_hash": result.setup_hash,
+        "agent_version": result.agent_version,
         **skill_policy.config_metadata(),
         "n_tool_calls": result.n_tool_calls,
         "n_skill_invocations": result.n_skill_invocations,

@@ -36,6 +36,12 @@ from benchflow.loop_strategies import (
     LoopStrategySpec,
     parse_loop_strategy_spec,
 )
+from benchflow.provisioning import (
+    DEFAULT_RUNTIME_IMAGE,
+    PROVISIONING_MOUNTED,
+    SUPPORTED_MOUNTED_RUNTIMES,
+    normalize_provisioning,
+)
 from benchflow.sandbox.providers import (
     is_known_provider,
     provider_extra,
@@ -86,6 +92,8 @@ class EvalCreateRequest:
     model: str | None = None
     reasoning_effort: str | None = None
     environment: str | None = None
+    provisioning: str = "build"
+    runtime_image: str | None = None
     usage_tracking: str | None = None
     environment_manifest: Path | None = None
     state: str | None = None
@@ -100,6 +108,7 @@ class EvalCreateRequest:
     jobs_dir: str | None = None
     sandbox_user: str | None = "agent"
     sandbox_setup_timeout: int = 120
+    setup_timeout: int = 300
     context_root: Path | None = None
     base_image_override: str | None = None
     skills_dir: Path | None = None
@@ -185,6 +194,8 @@ class EvalPlan:
             model=effective_model(self.eval_agent, req.model),
             reasoning_effort=self.eval_reasoning_effort,
             environment=self.eval_environment,
+            provisioning=req.provisioning,
+            runtime_image=req.runtime_image,
             concurrency=self.eval_concurrency,
             build_concurrency=req.build_concurrency,
             prompts=self.eval_prompts,
@@ -192,6 +203,7 @@ class EvalPlan:
             agent_env=self.parsed_env,
             sandbox_user=self.sandbox_user,
             sandbox_setup_timeout=req.sandbox_setup_timeout,
+            setup_timeout=req.setup_timeout,
             context_root=str(req.context_root) if req.context_root else None,
             base_image_override=req.base_image_override,
             skills_dir=str(req.skills_dir) if req.skills_dir else None,
@@ -237,6 +249,35 @@ def build_eval_plan(request: EvalCreateRequest) -> EvalPlan:
     side effects.
     """
     parsed_env = request.agent_env
+    try:
+        request.provisioning = normalize_provisioning(request.provisioning)
+    except ValueError as exc:
+        raise EvalPlanError(str(exc)) from None
+    if request.provisioning == PROVISIONING_MOUNTED:
+        if request.source_env is not None:
+            raise EvalPlanError(
+                "mounted BFF does not support --source-env hosted environments"
+            )
+        if request.environment is None:
+            raise EvalPlanError(
+                "mounted BFF requires --sandbox apple-container or --sandbox docker"
+            )
+        if request.environment not in SUPPORTED_MOUNTED_RUNTIMES:
+            choices = ", ".join(sorted(SUPPORTED_MOUNTED_RUNTIMES))
+            raise EvalPlanError(
+                f"mounted BFF supports only these sandboxes: {choices}"
+            )
+        request.runtime_image = request.runtime_image or DEFAULT_RUNTIME_IMAGE
+        if request.context_root or request.base_image_override:
+            raise EvalPlanError(
+                "mounted BFF does not accept --context-root or --base-image-override"
+            )
+        if request.environment_manifest is not None or request.state is not None:
+            raise EvalPlanError(
+                "mounted BFF does not accept environment manifests or --state"
+            )
+    if request.setup_timeout < 1:
+        raise EvalPlanError("--setup-timeout must be >= 1")
     include_tasks = set(request.include) if request.include else set()
     exclude_tasks = set(request.exclude) if request.exclude else set()
 

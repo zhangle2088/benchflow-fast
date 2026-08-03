@@ -13,6 +13,15 @@ class ExecResult:
 
 
 @dataclass(frozen=True)
+class BindMount:
+    """A provider-neutral host-directory bind mount."""
+
+    source: Path
+    target: str
+    read_only: bool = False
+
+
+@dataclass(frozen=True)
 class SandboxImage:
     """A provider-opaque handle to a container-level checkpoint.
 

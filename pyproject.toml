@@ -1,10 +1,10 @@
 [project]
-name = "benchflow"
-version = "0.6.5"
-description = "Multi-turn agent benchmarking with ACP — run any agent, any model, any provider."
+name = "benchflow-fast"
+version = "0.1.0"
+description = "Mounted-only ACP agent benchmarking with prebuilt container runtimes."
 readme = "README.md"
 requires-python = ">=3.12"
-keywords = ["benchmark", "llm-agents", "acp", "agent-evaluation", "multi-turn", "skillsbench"]
+keywords = ["benchmark", "llm-agents", "acp", "agent-evaluation", "containers"]
 dependencies = [
     "agent-client-protocol>=0.10",
     "httpx>=0.27.0",
@@ -60,30 +60,6 @@ trl = [
     "trl>=1.8.0,<2",
     "datasets>=2.19.0",
 ]
-sandbox-daytona = [
-    # >=0.183: list() returns an auto-paginating Iterator[Sandbox] (the older
-    # paged list(page=, limit=) -> .items API was removed).
-    # >=0.184: the top-level sync `Daytona` export is present (0.176-0.183 only
-    # shipped `AsyncDaytona`); `sandbox/daytona.py` uses the sync client, so this
-    # floor is required for it to import.
-    "daytona>=0.184.0",
-    "tenacity>=8.0",
-]
-sandbox-modal = [
-    "modal>=0.73",
-    "tenacity>=8.0",
-]
-sandbox-agentcore = [
-    # Bedrock AgentCore Runtime microVMs. The SDK supplies the interactive
-    # shell (`open_shell`) used as the ACP transport; boto3 supplies the
-    # control plane (CreateAgentRuntime) and the command plane
-    # (InvokeAgentRuntimeCommand). The boto3 floor is the first release that
-    # models the bedrock-agentcore/-control services.
-    "bedrock-agentcore>=1.18",
-    "boto3>=1.43.31",
-    # Docker-compatible build-context filtering without requiring a daemon.
-    "pathspec>=0.12",
-]
 bedrock = [
     "boto3>=1.40",
 ]
@@ -103,15 +79,14 @@ deepagents = [
 ]
 
 [project.scripts]
-benchflow = "benchflow.cli.main:app"
-bench = "benchflow.cli.main:app"
+bff = "benchflow.cli.fast:main"
+benchflow-fast = "benchflow.cli.fast:main"
 
 [project.urls]
-Homepage = "https://github.com/benchflow-ai/benchflow"
-Repository = "https://github.com/benchflow-ai/benchflow"
-Issues = "https://github.com/benchflow-ai/benchflow/issues"
-Discord = "https://discord.gg/mZ9Rc8q8W3"
-Changelog = "https://github.com/benchflow-ai/benchflow/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/zhangle2088/benchflow-fast"
+Repository = "https://github.com/zhangle2088/benchflow-fast"
+Issues = "https://github.com/zhangle2088/benchflow-fast/issues"
+Changelog = "https://github.com/zhangle2088/benchflow-fast/blob/main/CHANGELOG.md"
 
 [build-system]
 requires = ["hatchling"]
@@ -127,6 +102,9 @@ only-include = [
     "LICENSE",
     "pyproject.toml",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/benchflow"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

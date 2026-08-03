@@ -288,10 +288,11 @@ class DockerSandbox(BaseSandbox):
         if (
             not self._dockerfile_path.exists()
             and not self._environment_docker_compose_path.exists()
+            and not self.task_env_config.docker_image
         ):
             raise FileNotFoundError(
                 f"{self._dockerfile_path} and {self._environment_docker_compose_path} "
-                "not found. Please ensure at least one of these files exist."
+                "not found and no prebuilt image was configured."
             )
 
     async def _run_docker_compose_command(
@@ -514,18 +515,13 @@ class DockerSandbox(BaseSandbox):
                     ["stop", "-t", "5"], timeout_sec=90
                 )
             elif delete:
-                await self._run_docker_compose_command(
-                    [
-                        "down",
-                        "--rmi",
-                        "all",
-                        "--volumes",
-                        "--remove-orphans",
-                        "-t",
-                        "5",
-                    ],
-                    timeout_sec=120,
+                command = ["down"]
+                if not self._use_prebuilt:
+                    command.extend(["--rmi", "all"])
+                command.extend(
+                    ["--volumes", "--remove-orphans", "-t", "5"]
                 )
+                await self._run_docker_compose_command(command, timeout_sec=120)
             else:
                 await self._run_docker_compose_command(
                     ["down", "-t", "5"], timeout_sec=90
