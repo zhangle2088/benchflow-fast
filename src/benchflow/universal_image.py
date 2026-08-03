@@ -18,6 +18,7 @@ class UniversalAgent:
     @property
     def probe_command(self) -> str:
         return (
+            "NPM_CONFIG_CACHE=/tmp/benchflow-npm-cache "
             "/opt/benchflow/node/bin/npm list -g --depth=0 "
             f"--prefix /opt/benchflow/js-agents {self.package_spec}"
         )

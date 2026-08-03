@@ -74,7 +74,7 @@ from benchflow._types import Role, Scene, Turn
 # defined in this module.
 from benchflow._utils.scoring import classify_error as classify_error
 from benchflow.acp.types import McpServerSpec
-from benchflow.agents.credentials import upload_credential
+from benchflow.agents.credentials import remove_credential_files, upload_credential
 from benchflow.agents.registry import AGENTS
 from benchflow.contracts import (
     AgentProtocolError,
@@ -770,6 +770,13 @@ class Rollout:
     def trajectory(self) -> list[dict]:
         return self._trajectory
 
+    def _resolve_agent_config(self, agent: str) -> Any:
+        """Resolve an agent through the active planes, including legacy test planes."""
+        resolver = getattr(self._planes, "agent_config", None)
+        if callable(resolver):
+            return resolver(agent)
+        return AGENTS.get(agent)
+
     def record_external_tool_call(
         self,
         *,
@@ -1168,8 +1175,8 @@ class Rollout:
             return
 
         agent_name = cfg.primary_agent
-        self._agent_cfg = self._planes.agent_config(agent_name)
-        if self._agent_cfg is None:
+        self._agent_cfg = self._resolve_agent_config(agent_name)
+        if self._agent_cfg is None and not cfg.skip_agent_install:
             raise ValueError(f"Unknown agent: {agent_name}")
         if cfg.provisioning == PROVISIONING_MOUNTED:
             self._agent_version = await probe_universal_agent(self._env, agent_name)
@@ -1373,6 +1380,27 @@ class Rollout:
         self._session_tool_count = 0
         self._session_traj_count = 0
         self._phase = "installed"
+
+    async def _remove_agent_credentials(self) -> None:
+        """Remove credentials for every role that may have run in this sandbox."""
+        if not self._env or self._config.primary_agent == "oracle":
+            return
+        cfg = self._config
+        cred_home = f"/home/{cfg.sandbox_user}" if cfg.sandbox_user else "/root"
+        roles = {
+            (role.agent, role.model)
+            for scene in cfg.effective_scenes
+            for role in scene.roles
+        }
+        roles.add((cfg.primary_agent, cfg.primary_model))
+        for agent, model in roles:
+            await remove_credential_files(
+                self._env,
+                agent,
+                self._resolve_agent_config(agent),
+                model,
+                cred_home,
+            )
 
     def on_ask_user(self, handler: Any) -> None:
         """Register the agent-initiated ``session/request_permission`` handler.
@@ -1792,6 +1820,11 @@ class Rollout:
         """Run the verifier and return rewards."""
         cfg = self._config
 
+        # The verifier must never share a live Agent process or credential file.
+        # Do this before publishing/uploading any verifier material.
+        await self.disconnect()
+        await self._remove_agent_credentials()
+
         if not self._trajectory and cfg.primary_agent != "oracle":
             scraped = await _scrape_agent_trajectory(
                 self._env, cfg.primary_agent, cfg.sandbox_user
@@ -1913,6 +1946,12 @@ class Rollout:
     async def cleanup(self) -> None:
         """Close ACP client and stop the environment."""
         self._capture_partial_acp_trajectory()
+        try:
+            # Scrub credentials first so a second SIGINT during slower ACP or
+            # container teardown cannot leave host subscription auth at rest.
+            await self._remove_agent_credentials()
+        except Exception as e:
+            logger.warning(f"Credential cleanup failed: {e}")
         await self.disconnect()
 
         if self._env and self._config.export_generated_skills_to:
@@ -2249,7 +2288,7 @@ class Rollout:
             role_agent_differs or role.model != cfg.primary_model or bool(role.env)
         )
         if role_agent_differs:
-            agent_cfg = self._planes.agent_config(role.agent)
+            agent_cfg = self._resolve_agent_config(role.agent)
             if agent_cfg is None:
                 raise ValueError(f"Unknown agent: {role.agent}")
             if cfg.provisioning == PROVISIONING_MOUNTED:

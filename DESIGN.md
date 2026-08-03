@@ -1,8 +1,8 @@
 # BenchFlow Fast 改造方案
 
-状态：Phase 1 代码与通用镜像已完成，待真实任务验收
+状态：Phase 1 功能验收通过；provider-level LLM trajectory 待 API-key 路径补验
 
-日期：2026-08-02
+日期：2026-08-03
 
 上游基线：`benchflow-ai/benchflow@cf656179`
 
@@ -15,6 +15,10 @@ BenchFlow Fast 是 BenchFlow 的派生项目，改造范围集中在环境准备
 - 每次 rollout 将 workspace 复制到宿主机临时目录，再挂载进容器；
 - Agent 预装于通用镜像，运行时只处理认证、配置、skills 和 ACP 启动；
 - 保留 BenchFlow 的 task、ACP、trajectory、verifier 和结果格式。
+
+BFF 的运行时支持范围限定为 Apple Container（Phase 1）和 Docker（Phase 2）。
+Daytona 与 Modal 的上游实现可继续保留以降低合并成本，但不纳入 BFF 的适配、
+实验验收、测试门禁或发布支持范围。
 
 第一阶段不重写 ACP、不改变 verifier 语义、不自动转换任意 Dockerfile，也不移除原始 build 路径。当前实现已达到 Apple Container MVP 的代码范围，后续先通过真实任务验证，再根据实际失败补代码。
 
@@ -241,6 +245,12 @@ Phase 1 已完成：
 
 当前专项测试共 52 项通过。Phase 1 不再为了扩大覆盖率增加通用单元测试；真实任务发现具体缺陷时，再增加对应的最小回归测试。
 
+2026-08-03 真实运行发现并修复了四个具体回归点：Codex ACP reasoning effort
+必须选择 session 广告的 `model[effort]`、通用镜像 npm 探针不得污染 mounted
+workspace、最终 verifier 前必须断开 Agent 并清除 credential、取消清理必须优先
+删除 credential。对应新增四项最小回归测试；相关测试 154 项通过、1 项跳过，
+Ruff 和 ty 通过。
+
 原则上不改 ACP protocol/session、prompt 执行、verifier 评分、oracle 和 trajectory 核心格式。
 
 ## 12. 分阶段实施
@@ -261,12 +271,20 @@ Phase 1 已完成：
 已完成的验收
 
 - 分别用 build 和 mounted 运行 `offer-letter-generator` oracle；
+- 固定 `codex-acp@0.0.45`、`gpt-5.4-mini[xhigh]` 和同一 runtime image，
+  分别完成 mounted no-skill 与 with-skill；二者 reward 均为 `1`；
+- 检查 workspace 输出回收、skills 可见性、oracle/verifier 路径访问、认证泄漏、
+  ACP trajectory、native ACP usage、verifier reward 和 timing；
+- 重复 mounted 运行，均未构建 task image，环境准备时间均为 `0.7s`；
+- 用一次真实 SIGINT canary 确认中断后临时 credential 和 Apple Container 被清理。
 
-尚未完成的 Phase 1 真实运行验收：
+尚未完成的 Phase 1 发布健康门槛：
 
-- 用固定 Codex 模型分别运行 no-skill 和 with-skill；
-- 检查输出回收、skills 可见性、oracle/verifier 隔离、认证清理、trajectory、usage 和 reward；
-- 重复 mounted 运行，确认没有 task image build，并观察环境准备时间。
+- 当前 Codex host subscription 路径按既有设计跳过 LiteLLM，usage 来源为
+  `agent_native_acp`，因此没有 `trajectory/llm_trajectory.jsonl`；
+- 用可用的 `OPENAI_API_KEY` 重新运行 no-skill 和 with-skill，使请求经过 usage
+  proxy，并通过 `benchflow-experiment-review` 的 LLM trajectory / `results.jsonl`
+  hard gate。API key 必须先用同一模型做原始 provider 调用验证。
 
 ### Phase 2：setup 和 fallback
 
@@ -301,16 +319,32 @@ Phase 1 已完成：
 5. 结果字段已包含 provisioning、runtime image reference、workspace hash 和 Agent 版本；
 6. 当前 Phase 1 专项测试 52 项通过。
 
-真实运行仍需确认：
+真实运行已确认：
 
 1. build 和 mounted oracle 均得到 reward `1`；
-2. Agent 修改和生成的文件回收到 `jobs/.../artifacts/workspace/`；
-3. with-skill 只看到指定 skills，no-skill 看不到 task skills；
-4. Agent 阶段看不到 oracle 和 verifier；
-5. 认证在任务结束后清理，且不进入 artifacts 或日志；
-6. ACP trajectory、usage、verifier reward 和核心 jobs 结构正常；
-7. 第二次 mounted 运行不重建 task image，环境准备时间下降；
-8. 原始 build 模式仍能运行同一个 `offer-letter-generator` workspace。
+2. no-skill rollout `offer-letter-generator__fda67a50` 得到 reward `1`，
+   46,154 tokens；环境准备 `0.7s`、Agent `420.0s`、verifier `8.5s`；
+3. with-skill rollout `offer-letter-generator__d37afecb` 得到 reward `1`，
+   88,576 tokens；环境准备 `0.7s`、Agent `900.1s`、verifier `7.6s`；
+4. 两次输出均回收到 `artifacts/workspace/offer_letter_filled.docx`，verifier
+   全部通过；npm 探针修复后的 workspace 不再出现 `.npm/`；
+5. no-skill 配置和 ACP 轨迹均未出现 task skill；with-skill 只挂载 `/skills`，
+   Agent 明确读取 `/skills/docx/SKILL.md`；
+6. 两次 Agent ACP 轨迹均未访问 `/oracle`、`/solution`、`/verifier`、`/tests`
+   或 `/testbed_verify`，verifier 在 Agent 结束后运行，未见 reward hacking；
+7. artifacts 和日志的 credential/secret 扫描无命中；成功容器自动删除。一次
+   被连续两次 Ctrl-C 强退的旧容器曾残留 subscription auth，修复后单次 SIGINT
+   live canary 确认容器和 auth 均清理；
+8. 重复 mounted 运行均直接使用通用镜像，没有 task image build，环境准备时间
+   均为 `0.7s`；原始 build 模式已由同一 workspace 的 oracle run 覆盖；
+9. 本次通用镜像 index digest 为
+   `sha256:de7a0b3d5b7519f1966952ab5f8616e73e43a8f78b85b3d62b2db4bfb21c0465`。
+
+发布健康性仍未通过：两个成功模型 rollout 都使用 host subscription auth，
+只有完整 ACP trajectory 和 `agent_native_acp` usage，没有 provider request/response
+级 `llm_trajectory.jsonl`。artifact validator 因此把 `results.jsonl` 正确标记为
+`training_ready=false`。这不否定 mounted 功能验收，但在用 API-key 路径重跑并使
+validator 通过前，这两条 rollout 均不可发布为健康训练数据。
 
 Phase 1 不要求自动解析 image digest，也不要求在真实验收前继续增加单元测试。真实运行出现缺陷时，修复缺陷并增加针对该缺陷的回归测试。
 

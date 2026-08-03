@@ -241,6 +241,8 @@ bench eval run --tasks-dir ./tasks --matrix matrix.yaml --trials 3
 | `--model` | Agent default | Model ID |
 | `--reasoning-effort` | — | Agent reasoning/thinking effort when the agent exposes one (e.g. `max`) |
 | `--sandbox` | `docker` | Sandbox: docker, daytona, or modal |
+| `--provisioning` | `build` (`mounted` for `bff`) | Environment preparation strategy: `build` or `mounted`; `auto` is reserved |
+| `--runtime-image` | — | Prebuilt image used by mounted provisioning |
 | `--usage-tracking` | `auto` | Token usage telemetry policy: `auto`, `required`, or `off` |
 | `--environment-manifest` | — | Path to an Environment-plane manifest (`environment.toml`); applied to every rollout in the batch |
 | `--state` | — | S-axis environment binding; inline JSON, registry `name@version`, or manifest path. Takes precedence over `--environment-manifest` |

@@ -178,3 +178,54 @@ async def upload_subscription_auth(
             host_path,
             container_path,
         )
+
+
+def credential_paths(
+    agent: str,
+    agent_cfg,
+    model: str | None,
+    cred_home: str,
+) -> tuple[str, ...]:
+    """Return every credential file BenchFlow may create for one agent role."""
+    paths: set[str] = set()
+
+    # codex-acp can receive this file from host subscription auth, CODEX_AUTH_JSON,
+    # or write it itself from OPENAI_API_KEY in its launch wrapper.
+    if agent == "codex-acp":
+        paths.add(f"{cred_home}/.codex/auth.json")
+
+    if agent_cfg:
+        for credential in agent_cfg.credential_files:
+            paths.add(credential.path.format(home=cred_home))
+        if agent_cfg.subscription_auth:
+            for credential in agent_cfg.subscription_auth.files:
+                paths.add(credential.container_path.format(home=cred_home))
+
+    if model:
+        from benchflow.agents.providers import find_provider
+
+        provider = find_provider(model)
+        if provider:
+            _, provider_cfg = provider
+            for credential in provider_cfg.credential_files:
+                paths.add(credential["path"].format(home=cred_home))
+
+    return tuple(sorted(paths))
+
+
+async def remove_credential_files(
+    env,
+    agent: str,
+    agent_cfg,
+    model: str | None,
+    cred_home: str,
+) -> None:
+    """Delete agent/provider credential files before verification or teardown."""
+    paths = credential_paths(agent, agent_cfg, model, cred_home)
+    if not paths:
+        return
+    command = "rm -f -- " + " ".join(shlex.quote(path) for path in paths)
+    result = await env.exec(command, user="root", timeout_sec=10)
+    if result.return_code != 0:
+        detail = (result.stderr or result.stdout or "no output").strip()
+        raise RuntimeError(f"Failed to remove sandbox credentials: {detail}")
