@@ -160,3 +160,21 @@ async def test_run_oracle_solution_env_resolves_host_vars(tmp_path, monkeypatch)
 
     solve_call = env.exec.call_args_list[0]
     assert solve_call.kwargs["env"]["TOKEN"] == "resolved_value"
+
+
+@pytest.mark.asyncio
+async def test_oracle_safe_directory_does_not_write_workspace_global_config():
+    """Guards Phase 1 commit 7dc2e859 against polluting mounted /root."""
+    from benchflow.rollout._setup import _configure_oracle_safe_directory
+
+    env = MagicMock()
+    env.exec = AsyncMock(return_value=MagicMock(return_code=0))
+
+    await _configure_oracle_safe_directory(env, "/root")
+
+    command = env.exec.await_args.args[0]
+    assert command == (
+        "git config --system --add safe.directory /root 2>/dev/null || true"
+    )
+    assert "--global" not in command
+    assert env.exec.await_args.kwargs == {"user": "root", "timeout_sec": 10}

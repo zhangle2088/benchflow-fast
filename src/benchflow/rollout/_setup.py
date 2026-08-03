@@ -407,6 +407,17 @@ async def _run_oracle(
     return trajectory, "oracle"
 
 
+async def _configure_oracle_safe_directory(env: Any, workspace: str) -> None:
+    """Trust the task workspace without writing Git config into that workspace."""
+
+    await env.exec(
+        f"git config --system --add safe.directory {shlex.quote(workspace)} "
+        "2>/dev/null || true",
+        user="root",
+        timeout_sec=10,
+    )
+
+
 async def _publish_trajectory_for_verifier(
     env, trajectory: list[dict], agent_dir: Path
 ) -> None:

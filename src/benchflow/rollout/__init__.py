@@ -132,6 +132,9 @@ from benchflow.rollout._setup import (
 from benchflow.rollout._setup import _apply_prompt_prefix as _apply_prompt_prefix
 from benchflow.rollout._setup import _apply_web_policy as _apply_web_policy
 from benchflow.rollout._setup import (
+    _configure_oracle_safe_directory as _configure_oracle_safe_directory,
+)
+from benchflow.rollout._setup import (
     _configured_task_workdir as _configured_task_workdir,
 )
 from benchflow.rollout._setup import (
@@ -924,7 +927,23 @@ class Rollout:
             or cfg.base_image_override
             or task_skill_policy.needs_task_copy
         ):
-            tmp = Path(tempfile.mkdtemp(prefix="benchflow-task-"))
+            # Apple Container 1.2 silently sends an empty build context when
+            # the context lives under macOS' private temporary roots. Keep
+            # build-mode task copies beside the source task so the native
+            # builder can traverse and hash every COPY input. The randomized
+            # parent remains mode 0700 and is removed during cleanup.
+            task_copy_parent = (
+                cfg.task_path.parent
+                if cfg.environment == "apple-container"
+                and cfg.provisioning != PROVISIONING_MOUNTED
+                else None
+            )
+            tmp = Path(
+                tempfile.mkdtemp(
+                    prefix=".benchflow-task-",
+                    dir=task_copy_parent,
+                )
+            )
             shutil.copytree(cfg.task_path, tmp / cfg.task_path.name, dirs_exist_ok=True)
             effective_task_path = tmp / cfg.task_path.name
             self._task_tmp = tmp
@@ -2055,13 +2074,10 @@ class Rollout:
 
             if cfg.primary_agent == "oracle":
                 await self.install_agent()
-                # git safe.directory needed for SWE-bench tasks with sandbox_user
-                await self._env.exec(
-                    f"git config --global --add safe.directory "
-                    f"{shlex.quote(self._agent_cwd)} 2>/dev/null || true",
-                    user="root",
-                    timeout_sec=10,
-                )
+                # System config stays in the disposable container. A global
+                # root config would become ``workspace/.gitconfig`` whenever
+                # a mounted task uses /root as its workdir.
+                await _configure_oracle_safe_directory(self._env, self._agent_cwd)
                 self._trajectory, self._agent_name = await _run_oracle(
                     self._env, cfg.task_path, self._timeout, sandbox_user=None
                 )
@@ -2603,8 +2619,8 @@ class Rollout:
             ),
             provisioning=self._config.provisioning,
             runtime_image=self._config.runtime_image,
-            workspace_hash=self._workspace_hash,
-            agent_version=self._agent_version,
+            workspace_hash=getattr(self, "_workspace_hash", None),
+            agent_version=getattr(self, "_agent_version", None),
             **self._usage_metrics,
         )
 

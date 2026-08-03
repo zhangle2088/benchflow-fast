@@ -258,9 +258,12 @@ Phase 1 已完成：
 - 记录 provisioning、runtime image reference、workspace hash 和 Agent 版本；
 - 建立 `sci-eval` 并改造首个 `offer-letter-generator` task。
 
-尚未完成的 Phase 1 工作只有真实运行验收：
+已完成的验收
 
 - 分别用 build 和 mounted 运行 `offer-letter-generator` oracle；
+
+尚未完成的 Phase 1 真实运行验收：
+
 - 用固定 Codex 模型分别运行 no-skill 和 with-skill；
 - 检查输出回收、skills 可见性、oracle/verifier 隔离、认证清理、trajectory、usage 和 reward；
 - 重复 mounted 运行，确认没有 task image build，并观察环境准备时间。
