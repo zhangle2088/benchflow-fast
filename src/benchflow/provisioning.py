@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import stat
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -51,6 +53,7 @@ _SENSITIVE_FILENAMES = frozenset(
         ".pypirc",
     }
 )
+_COLLECT_EXCLUDED_DIRS = frozenset({"node_modules", ".next", ".npm"})
 
 
 class BFFTaskContractError(ValueError):
@@ -115,12 +118,16 @@ def validate_mounted_workdir(workdir: str | None) -> str:
     return str(path)
 
 
-def _iter_safe_tree(source: Path):
+def _iter_safe_tree(source: Path, *, exclude_dirs: frozenset[str] = frozenset()):
     """Yield safe directories/files without following links."""
 
     for root, dirnames, filenames in os.walk(source, followlinks=False):
         root_path = Path(root)
-        for name in sorted(dirnames):
+        if exclude_dirs:
+            dirnames[:] = [name for name in sorted(dirnames) if name not in exclude_dirs]
+        else:
+            dirnames.sort()
+        for name in dirnames:
             path = root_path / name
             mode = path.lstat().st_mode
             if stat.S_ISLNK(mode):
@@ -179,6 +186,82 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return f"sha256:{digest.hexdigest()}"
+
+
+def _digest_from_reference(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    candidate = value.rsplit("@", 1)[-1].strip()
+    if candidate.startswith("sha256:") and len(candidate) == 71:
+        return candidate
+    return None
+
+
+def resolve_runtime_image_digest(runtime: str, runtime_image: str) -> str:
+    """Resolve the local content digest for a mounted runtime image.
+
+    Apple Container exposes the OCI descriptor digest directly. Docker prefers
+    an immutable repository digest and falls back to the local content-addressed
+    image ID for images that have never been pushed.
+    """
+
+    if runtime == "apple-container":
+        command = ["container", "image", "inspect", runtime_image]
+    elif runtime == "docker":
+        command = ["docker", "image", "inspect", runtime_image]
+    else:
+        raise ValueError(f"unsupported mounted runtime for image inspection: {runtime}")
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(
+            f"unable to inspect runtime image {runtime_image!r}: {exc}"
+        ) from exc
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "unknown error"
+        raise RuntimeError(
+            f"unable to inspect runtime image {runtime_image!r}: {detail}"
+        )
+
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(
+            f"runtime image inspection returned invalid JSON for {runtime_image!r}"
+        ) from exc
+    rows = payload if isinstance(payload, list) else [payload]
+
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if runtime == "apple-container":
+            configuration = row.get("configuration")
+            if isinstance(configuration, dict):
+                descriptor = configuration.get("descriptor")
+                if isinstance(descriptor, dict):
+                    digest = _digest_from_reference(descriptor.get("digest"))
+                    if digest is not None:
+                        return digest
+        else:
+            repo_digests = row.get("RepoDigests")
+            if isinstance(repo_digests, list):
+                for reference in repo_digests:
+                    digest = _digest_from_reference(reference)
+                    if digest is not None:
+                        return digest
+            digest = _digest_from_reference(row.get("Id"))
+            if digest is not None:
+                return digest
+
+    raise RuntimeError(
+        f"runtime image inspection did not report a sha256 digest for {runtime_image!r}"
+    )
 
 
 def validate_bff_task_contract(
@@ -336,13 +419,19 @@ def materialize_workspace(contract: BFFTaskContract) -> WorkspaceMount:
 
 
 def collect_workspace(mount: WorkspaceMount, rollout_dir: Path) -> Path:
-    """Persist regular workspace files under ``jobs/.../artifacts/workspace``."""
+    """Persist regular workspace files under ``jobs/.../artifacts/workspace``.
+
+    Heavy regenerable JS dependency/build/cache directories (``node_modules``,
+    ``.next``, ``.npm``) are pruned so rollouts do not bloat disk usage.
+    """
 
     destination = rollout_dir / "artifacts" / "workspace"
     if destination.exists():
         shutil.rmtree(destination)
     destination.mkdir(parents=True)
-    for path, is_dir in _iter_safe_tree(mount.source):
+    for path, is_dir in _iter_safe_tree(
+        mount.source, exclude_dirs=_COLLECT_EXCLUDED_DIRS
+    ):
         relative = path.relative_to(mount.source)
         output = destination / relative
         if is_dir:

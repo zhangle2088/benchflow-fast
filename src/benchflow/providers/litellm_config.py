@@ -22,6 +22,7 @@ PROVIDER_REASONING_EFFORT_ENV = "BENCHFLOW_REASONING_EFFORT"
 LITELLM_MODEL_ALIAS_ENV = "BENCHFLOW_LITELLM_MODEL_ALIAS"
 LITELLM_MODEL_VIA_ENV = "BENCHFLOW_LITELLM_MODEL_VIA_ENV"
 LITELLM_MASTER_KEY_ENV = "BENCHFLOW_LITELLM_MASTER_KEY"
+LITELLM_EXTRA_BODY_ENV = "BENCHFLOW_LITELLM_EXTRA_BODY"
 _PROVIDER_REASONING_EFFORTS = frozenset(
     {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
 )
@@ -56,6 +57,10 @@ MODEL_COST_PER_TOKEN: dict[str, tuple[float, float]] = {
         0.28e-6,
         0.42e-6,
     ),  # $0.28 / $0.42 per 1M in/out — PLACEHOLDER, VERIFY
+    "deepseek-v4.1-flash": (
+        0.15e-6,
+        0.60e-6,
+    ),  # $0.15 / $0.60 per 1M in/out (OpenCode Go /models catalog)
 }
 
 
@@ -105,7 +110,7 @@ class LiteLLMRoute:
     model_alias: str
     upstream_model: str
     provider_name: str
-    litellm_params: dict[str, str | int | float | bool]
+    litellm_params: dict[str, object]
     required_env: tuple[str, ...] = ()
 
     @property
@@ -201,7 +206,7 @@ def _route_registered_provider(
     env: dict[str, str],
 ) -> LiteLLMRoute:
     bare = strip_provider_prefix(model)
-    params: dict[str, str | int | float | bool]
+    params: dict[str, object]
     required_env: list[str] = []
 
     if provider_name == "aws-bedrock":
@@ -275,14 +280,34 @@ def _route_registered_provider(
             litellm_params=params,
         )
 
-    protocol = (
-        "openai-completions"
-        if "openai-completions" in provider_cfg.all_endpoints
-        else provider_cfg.api_protocol
-    )
+    # A provider can force its LiteLLM upstream protocol regardless of the
+    # agent's wire protocol (proxy_upstream_protocol) — litellm then does any
+    # cross-protocol translation. Used so all agents bill against one endpoint:
+    # e.g. glm forces anthropic upstream (coding plan) even for openai-wire
+    # agents like opencode, which would otherwise hit the pay-as-you-go openai
+    # endpoint. Then try the agent's own protocol, then the openai-first default.
+    forced = provider_cfg.proxy_upstream_protocol
+    agent_protocol = (env.get("BENCHFLOW_PROVIDER_PROTOCOL") or "").strip()
+    if forced and forced in provider_cfg.all_endpoints:
+        protocol = forced
+    elif agent_protocol and agent_protocol in provider_cfg.all_endpoints:
+        protocol = agent_protocol
+    else:
+        protocol = (
+            "openai-completions"
+            if "openai-completions" in provider_cfg.all_endpoints
+            else provider_cfg.api_protocol
+        )
     explicit_api_base = (env.get("BENCHFLOW_PROVIDER_BASE_URL") or "").strip()
     explicit_api_key = (env.get("BENCHFLOW_PROVIDER_API_KEY") or "").strip()
-    if explicit_api_base and explicit_api_key:
+    if forced and forced in provider_cfg.all_endpoints:
+        # proxy_upstream_protocol overrides api_base too: the forced endpoint
+        # (e.g. glm anthropic for the coding plan) is what the upstream must hit
+        # — not BENCHFLOW_PROVIDER_BASE_URL, which resolve_provider_env recorded
+        # for the AGENT's protocol (openai paas/v4 for opencode) and would make
+        # litellm POST anthropic to /v4/v1/messages -> 404.
+        api_base = resolve_base_url(provider_cfg, env, protocol=forced)
+    elif explicit_api_base and explicit_api_key:
         api_base = explicit_api_base
     else:
         try:
@@ -332,16 +357,52 @@ def _route_registered_provider(
     )
 
 
+def _extra_body_from_env(env: dict[str, str]) -> dict[str, object] | None:
+    """Parse optional JSON object from BENCHFLOW_LITELLM_EXTRA_BODY."""
+    raw = (env.get(LITELLM_EXTRA_BODY_ENV) or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{LITELLM_EXTRA_BODY_ENV} must be valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{LITELLM_EXTRA_BODY_ENV} must decode to a JSON object.")
+    return parsed
+
+
+def _apply_extra_body(route: LiteLLMRoute, env: dict[str, str]) -> LiteLLMRoute:
+    extra_body = _extra_body_from_env(env)
+    if not extra_body:
+        return route
+    existing = route.litellm_params.get("extra_body")
+    merged = dict(existing) if isinstance(existing, dict) else {}
+    merged.update(extra_body)
+    params = dict(route.litellm_params)
+    params["extra_body"] = merged
+    return LiteLLMRoute(
+        requested_model=route.requested_model,
+        model_alias=route.model_alias,
+        upstream_model=route.upstream_model,
+        provider_name=route.provider_name,
+        litellm_params=params,
+        required_env=route.required_env,
+    )
+
+
 def resolve_litellm_route(model: str, env: dict[str, str]) -> LiteLLMRoute:
     """Resolve a BenchFlow model ID to one LiteLLM proxy route."""
     provider = find_provider(model)
     if provider is not None:
         provider_name, provider_cfg = provider
-        return _route_registered_provider(
-            model=model,
-            provider_name=provider_name,
-            provider_cfg=provider_cfg,
-            env=env,
+        return _apply_extra_body(
+            _route_registered_provider(
+                model=model,
+                provider_name=provider_name,
+                provider_cfg=provider_cfg,
+                env=env,
+            ),
+            env,
         )
 
     lower = model.lower()
@@ -365,7 +426,7 @@ def resolve_litellm_route(model: str, env: dict[str, str]) -> LiteLLMRoute:
         upstream = f"openai/{bare}"
         required = ("OPENAI_API_KEY",)
 
-    params: dict[str, str | int | float | bool] = {"model": upstream}
+    params: dict[str, object] = {"model": upstream}
     if upstream.lower().startswith("gemini/"):
         explicit_api_base = (env.get("BENCHFLOW_PROVIDER_BASE_URL") or "").strip()
         explicit_api_key = (env.get("BENCHFLOW_PROVIDER_API_KEY") or "").strip()
@@ -378,13 +439,16 @@ def resolve_litellm_route(model: str, env: dict[str, str]) -> LiteLLMRoute:
     key = required[0] if required else None
     if key and "api_key" not in params:
         params["api_key"] = _env_ref(key)
-    return LiteLLMRoute(
-        requested_model=model,
-        model_alias=safe_model_alias(model),
-        upstream_model=upstream,
-        provider_name="native",
-        litellm_params=params,
-        required_env=required,
+    return _apply_extra_body(
+        LiteLLMRoute(
+            requested_model=model,
+            model_alias=safe_model_alias(model),
+            upstream_model=upstream,
+            provider_name="native",
+            litellm_params=params,
+            required_env=required,
+        ),
+        env,
     )
 
 
@@ -393,9 +457,19 @@ def litellm_proxy_config(
     *,
     master_key: str,
     callback_module: str = "benchflow_litellm_callback",
+    session_id: str = "",
 ) -> dict[str, object]:
     """Build the LiteLLM ``config.yaml`` payload for one route."""
-    params = dict(route.litellm_params)
+    params: dict[str, object] = dict(route.litellm_params)
+    if route.provider_name == "opencode-go":
+        existing_headers = params.get("extra_headers")
+        headers = dict(existing_headers) if isinstance(existing_headers, dict) else {}
+        clean_session = session_id.strip()
+        headers.setdefault(
+            "x-opencode-session",
+            f"benchflow-{clean_session}" if clean_session else "benchflow-session",
+        )
+        params["extra_headers"] = headers
     cost = custom_cost_per_token(route.upstream_model)
     if cost is not None:
         params.setdefault("input_cost_per_token", cost[0])
