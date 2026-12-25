@@ -83,6 +83,12 @@ from benchflow.skill_policy import (
     SKILL_MODE_WITH_SKILL,
     normalize_skill_mode,
 )
+from benchflow.skill_pull import (
+    PULL_FILTER_NONE,
+    PULL_MODE_GUIDED,
+    normalize_pull_filter,
+    normalize_pull_mode,
+)
 from benchflow.task.discovery import (
     is_task_dir as _is_structural_task_dir,
 )
@@ -502,6 +508,9 @@ class EvaluationConfig:
     agent_env: dict[str, str] = field(default_factory=dict)
     retry: RetryConfig = field(default_factory=RetryConfig)
     skills_dir: str | None = None
+    pull_skills_dir: str | None = None
+    pull_mode: str = PULL_MODE_GUIDED
+    pull_filter: str = PULL_FILTER_NONE
     sandbox_user: str | None = "agent"
     sandbox_locked_paths: list[str] | None = None
     sandbox_setup_timeout: int = 120
@@ -562,6 +571,8 @@ class EvaluationConfig:
             raise ValueError("setup_timeout must be >= 1")
         self.usage_tracking = UsageTrackingConfig.coerce(self.usage_tracking)
         self.skill_mode = normalize_skill_mode(self.skill_mode)
+        self.pull_mode = normalize_pull_mode(self.pull_mode)
+        self.pull_filter = normalize_pull_filter(self.pull_filter)
         if isinstance(self.loop_strategy, str):
             self.loop_strategy = parse_loop_strategy_spec(self.loop_strategy)
         elif isinstance(self.loop_strategy, dict):
@@ -895,6 +906,11 @@ class Evaluation:
             agent_env=agent_env_raw,
             retry=RetryConfig(max_retries=raw.get("max_retries", 2)),
             skills_dir=str(Path(raw["skills_dir"])) if raw.get("skills_dir") else None,
+            pull_skills_dir=(
+                str(Path(raw["pull_skills_dir"])) if raw.get("pull_skills_dir") else None
+            ),
+            pull_mode=raw.get("pull_mode", PULL_MODE_GUIDED),
+            pull_filter=raw.get("pull_filter", PULL_FILTER_NONE),
             sandbox_user=sandbox_user,
             sandbox_locked_paths=sandbox_locked_paths,
             sandbox_setup_timeout=sandbox_setup_timeout,
@@ -995,6 +1011,11 @@ class Evaluation:
             agent_env=agent_env,
             retry=RetryConfig(max_retries=max(0, max_retries)),
             skills_dir=skills_dir,
+            pull_skills_dir=(
+                str(Path(raw["pull_skills_dir"])) if raw.get("pull_skills_dir") else None
+            ),
+            pull_mode=raw.get("pull_mode", PULL_MODE_GUIDED),
+            pull_filter=raw.get("pull_filter", PULL_FILTER_NONE),
             sandbox_user=sandbox_user,
             sandbox_locked_paths=sandbox_locked_paths,
             sandbox_setup_timeout=sandbox_setup_timeout,
@@ -1266,6 +1287,9 @@ class Evaluation:
             environment_manifest=environment_manifest,
             config_override=cfg.config_override,
             skills_dir=skills_dir,
+            pull_skills_dir=cfg.pull_skills_dir,
+            pull_mode=cfg.pull_mode,
+            pull_filter=cfg.pull_filter,
             sandbox_user=cfg.sandbox_user,
             sandbox_locked_paths=cfg.sandbox_locked_paths,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,
@@ -1317,6 +1341,9 @@ class Evaluation:
             provisioning=cfg.provisioning,
             runtime_image=cfg.runtime_image,
             skills_dir=cfg.skills_dir,
+            pull_skills_dir=cfg.pull_skills_dir,
+            pull_mode=cfg.pull_mode,
+            pull_filter=cfg.pull_filter,
             sandbox_user=cfg.sandbox_user,
             sandbox_locked_paths=cfg.sandbox_locked_paths,
             sandbox_setup_timeout=cfg.sandbox_setup_timeout,

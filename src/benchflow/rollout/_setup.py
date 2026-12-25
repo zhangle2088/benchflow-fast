@@ -434,7 +434,7 @@ async def _publish_trajectory_for_verifier(
     payload = redact_acp_trajectory_jsonl(trajectory) + "\n"
     agent_dir.mkdir(parents=True, exist_ok=True)
     (agent_dir / "acp_trajectory.jsonl").write_text(payload)
-    await env.exec("mkdir -p /logs/agent", user="root", timeout_sec=10)
+    await env.exec("mkdir -p /logs/agent", user="root", timeout_sec=60)
     with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False) as f:
         f.write(payload)
         tmp_path = f.name

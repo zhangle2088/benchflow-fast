@@ -37,6 +37,12 @@ from benchflow.skill_policy import (
     SKILL_MODE_WITH_SKILL,
     normalize_skill_mode,
 )
+from benchflow.skill_pull import (
+    PULL_FILTER_NONE,
+    PULL_MODE_GUIDED,
+    normalize_pull_filter,
+    normalize_pull_mode,
+)
 from benchflow.usage_tracking import UsageTrackingConfig
 
 logger = logging.getLogger(__name__)
@@ -159,6 +165,9 @@ class RolloutConfig:
     skills_dir: str | Path | None = None
     skill_mode: str = SKILL_MODE_NO_SKILL
     artifact_skill_mode: str | None = None
+    pull_skills_dir: str | Path | None = None
+    pull_mode: str = PULL_MODE_GUIDED
+    pull_filter: str = PULL_FILTER_NONE
     skill_creator_dir: str | Path | None = None
     generated_skills_root: str = GENERATED_SKILLS_ROOT
     self_gen_no_internet: bool = False
@@ -197,6 +206,12 @@ class RolloutConfig:
             self.base_image_override = base_image
         if self.skills_dir is not None and not isinstance(self.skills_dir, Path):
             self.skills_dir = Path(self.skills_dir)
+        if self.pull_skills_dir is not None and not isinstance(
+            self.pull_skills_dir, Path
+        ):
+            self.pull_skills_dir = Path(self.pull_skills_dir)
+        self.pull_mode = normalize_pull_mode(self.pull_mode)
+        self.pull_filter = normalize_pull_filter(self.pull_filter)
         self.skill_mode = normalize_skill_mode(self.skill_mode)
         if self.artifact_skill_mode is not None:
             self.artifact_skill_mode = normalize_skill_mode(self.artifact_skill_mode)
@@ -323,6 +338,9 @@ class RolloutConfig:
         prompts: list[str | None] | None = None,
         skills_dir: str | Path | None = None,
         skill_mode: str = SKILL_MODE_NO_SKILL,
+        pull_skills_dir: str | Path | None = None,
+        pull_mode: str = PULL_MODE_GUIDED,
+        pull_filter: str = PULL_FILTER_NONE,
         skill_creator_dir: str | Path | None = None,
         generated_skills_root: str = GENERATED_SKILLS_ROOT,
         self_gen_no_internet: bool = False,
@@ -376,6 +394,9 @@ class RolloutConfig:
             skills_dir=skills_dir,
             skill_mode=mode,
             artifact_skill_mode=mode,
+            pull_skills_dir=pull_skills_dir,
+            pull_mode=pull_mode,
+            pull_filter=pull_filter,
             skill_creator_dir=skill_creator_dir,
             generated_skills_root=generated_skills_root,
             self_gen_no_internet=self_gen_no_internet,

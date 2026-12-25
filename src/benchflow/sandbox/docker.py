@@ -328,13 +328,15 @@ class DockerSandbox(BaseSandbox):
             else:
                 stdout_bytes, stderr_bytes = await process.communicate()
         except TimeoutError:
-            process.terminate()
+            with contextlib.suppress(ProcessLookupError):
+                process.terminate()
             try:
                 stdout_bytes, stderr_bytes = await asyncio.wait_for(
                     process.communicate(), timeout=5
                 )
             except TimeoutError:
-                process.kill()
+                with contextlib.suppress(ProcessLookupError):
+                    process.kill()
                 stdout_bytes, stderr_bytes = await process.communicate()
             raise RuntimeError(
                 f"Command timed out after {timeout_sec} seconds"

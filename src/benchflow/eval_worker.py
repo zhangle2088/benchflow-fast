@@ -19,6 +19,7 @@ from typing import Any
 from benchflow.evaluation import Evaluation, EvaluationConfig, RetryConfig
 from benchflow.loop_strategies import LoopStrategySpec
 from benchflow.skill_policy import SKILL_MODE_NO_SKILL
+from benchflow.skill_pull import PULL_FILTER_NONE, PULL_MODE_GUIDED
 from benchflow.usage_tracking import UsageTrackingConfig
 
 logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -63,6 +64,9 @@ def _evaluation_config(raw: dict[str, Any]) -> EvaluationConfig:
         agent_env=dict(raw.get("agent_env") or {}),
         retry=_retry_config(raw),
         skills_dir=raw.get("skills_dir"),
+        pull_skills_dir=raw.get("pull_skills_dir"),
+        pull_mode=raw.get("pull_mode") or PULL_MODE_GUIDED,
+        pull_filter=raw.get("pull_filter") or PULL_FILTER_NONE,
         sandbox_user=raw.get("sandbox_user", "agent"),
         sandbox_locked_paths=raw.get("sandbox_locked_paths"),
         sandbox_setup_timeout=int(raw.get("sandbox_setup_timeout") or 120),

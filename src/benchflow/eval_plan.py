@@ -47,6 +47,12 @@ from benchflow.sandbox.providers import (
     provider_extra,
     providers_phrase,
 )
+from benchflow.skill_pull import (
+    PULL_FILTER_NONE,
+    PULL_MODE_GUIDED,
+    normalize_pull_filter,
+    normalize_pull_mode,
+)
 from benchflow.skill_policy import (
     SKILL_MODE_NO_SKILL,
     SKILL_MODE_SELF_GEN,
@@ -113,6 +119,9 @@ class EvalCreateRequest:
     base_image_override: str | None = None
     skills_dir: Path | None = None
     skill_mode: str = SKILL_MODE_NO_SKILL
+    pull_skills_dir: Path | None = None
+    pull_mode: str = PULL_MODE_GUIDED
+    pull_filter: str = PULL_FILTER_NONE
     skill_creator_dir: Path | None = None
     self_gen_no_internet: bool = False
     loop_strategy: str | None = None
@@ -208,6 +217,9 @@ class EvalPlan:
             base_image_override=req.base_image_override,
             skills_dir=str(req.skills_dir) if req.skills_dir else None,
             skill_mode=req.skill_mode,
+            pull_skills_dir=str(req.pull_skills_dir) if req.pull_skills_dir else None,
+            pull_mode=normalize_pull_mode(req.pull_mode),
+            pull_filter=normalize_pull_filter(req.pull_filter),
             skill_creator_dir=(
                 str(req.skill_creator_dir) if req.skill_creator_dir else None
             ),

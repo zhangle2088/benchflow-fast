@@ -28,6 +28,7 @@ from benchflow.rollout import (
     _write_rewards_jsonl,
 )
 from benchflow.skill_policy import SKILL_MODE_NO_SKILL
+from benchflow.skill_pull import PULL_FILTER_NONE, PULL_MODE_GUIDED
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +167,9 @@ class SDK:
         runtime_image: str | None = None,
         environment_manifest: EnvironmentManifest | None = None,
         skills_dir: str | Path | None = None,
+        pull_skills_dir: str | Path | None = None,
+        pull_mode: str = PULL_MODE_GUIDED,
+        pull_filter: str = PULL_FILTER_NONE,
         sandbox_user: str | None = "agent",
         sandbox_locked_paths: list[str] | None = None,
         sandbox_setup_timeout: int = 120,
@@ -219,6 +223,9 @@ class SDK:
             runtime_image=runtime_image,
             environment_manifest=environment_manifest,
             skills_dir=skills_dir,
+            pull_skills_dir=pull_skills_dir,
+            pull_mode=pull_mode,
+            pull_filter=pull_filter,
             sandbox_user=sandbox_user,
             sandbox_locked_paths=sandbox_locked_paths,
             sandbox_setup_timeout=sandbox_setup_timeout,

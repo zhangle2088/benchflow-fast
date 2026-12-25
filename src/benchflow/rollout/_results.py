@@ -42,6 +42,7 @@ from benchflow.skill_policy import (
     TaskSkillPolicy,
     resolve_task_skill_policy,
 )
+from benchflow.skill_pull import PullSkillPolicy
 from benchflow.trajectories._capture import TrajectoryWriter
 from benchflow.trajectories.metrics import count_skill_invocations
 from benchflow.usage_tracking import UsageTrackingConfig, normalize_usage_source
@@ -141,6 +142,7 @@ def _write_config(
     model: str | None,
     environment: str,
     skill_policy: TaskSkillPolicy,
+    pull_skill_policy: PullSkillPolicy | None = None,
     sandbox_user: str | None,
     context_root: str | Path | None,
     sandbox_locked_paths: list[str] | None = None,
@@ -198,6 +200,7 @@ def _write_config(
         ),
         "environment_manifest": _environment_manifest_metadata(environment_manifest),
         **skill_policy.config_metadata(),
+        **(pull_skill_policy.config_metadata() if pull_skill_policy is not None else {}),
         "sandbox_user": sandbox_user,
         "sandbox_locked_paths": sandbox_locked_paths,
         "sandbox_setup_timeout": sandbox_setup_timeout,

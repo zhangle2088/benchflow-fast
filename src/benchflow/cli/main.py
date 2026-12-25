@@ -59,6 +59,7 @@ from benchflow.eval_plan import EvalCreateRequest, EvalPlanError, build_eval_pla
 from benchflow.evaluation import DEFAULT_AGENT, effective_model
 from benchflow.sandbox.providers import providers_phrase
 from benchflow.skill_policy import SKILL_MODE_NO_SKILL
+from benchflow.skill_pull import PULL_FILTER_NONE, PULL_MODE_GUIDED
 
 if TYPE_CHECKING:
     from benchflow.eval_plan import EvalPlan
@@ -455,6 +456,27 @@ def eval_run(
         typer.Option("--skills-dir", help="Skills directory to deploy"),
     ] = None,
     skill_mode: SkillModeOption = SKILL_MODE_NO_SKILL,
+    pull_skills_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--pull-skills-dir",
+            help="External Wild Skills pool directory exposed via on-demand Pull MCP tools",
+        ),
+    ] = None,
+    pull_mode: Annotated[
+        str,
+        typer.Option(
+            "--pull-mode",
+            help="search_skill description mode for Pull skills: minimal or guided",
+        ),
+    ] = PULL_MODE_GUIDED,
+    pull_filter: Annotated[
+        str,
+        typer.Option(
+            "--pull-filter",
+            help="search_skill candidate filtering mode: none or basic",
+        ),
+    ] = PULL_FILTER_NONE,
     skill_creator_dir: Annotated[
         Path | None,
         typer.Option(
@@ -645,6 +667,9 @@ def eval_run(
         base_image_override=base_image_override,
         skills_dir=skills_dir,
         skill_mode=skill_mode,
+        pull_skills_dir=pull_skills_dir,
+        pull_mode=pull_mode,
+        pull_filter=pull_filter,
         skill_creator_dir=skill_creator_dir,
         self_gen_no_internet=self_gen_no_internet,
         loop_strategy=loop_strategy,

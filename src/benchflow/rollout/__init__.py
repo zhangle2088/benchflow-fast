@@ -223,6 +223,13 @@ from benchflow.skill_policy import (
     task_bundled_skills_dir,
 )
 from benchflow.skill_policy import SKILL_MODE_WITH_SKILL as SKILL_MODE_WITH_SKILL
+from benchflow.skill_pull import (
+    PullSkillPolicy,
+    build_pull_mcp_spec,
+    configure_opencode_pull_mcp,
+    deploy_pull_skills,
+    resolve_pull_skill_policy,
+)
 from benchflow.trajectories._capture import (
     TrajectoryWriter,
     _capture_session_trajectory,
@@ -294,7 +301,10 @@ def _agent_uses_native_task_mcp_config(
 
 
 def _task_mcp_specs_for_agent(
-    agent: str, task: Any, agent_cfg: Any | None = None
+    agent: str,
+    task: Any,
+    agent_cfg: Any | None = None,
+    extra_specs: list[McpServerSpec] | None = None,
 ) -> list[McpServerSpec]:
     """Return MCP specs to pass over ACP for this agent.
 
@@ -305,14 +315,23 @@ def _task_mcp_specs_for_agent(
 
     if _agent_uses_native_task_mcp_config(agent, agent_cfg):
         return []
-    return _task_mcp_specs(task)
+    specs = _task_mcp_specs(task)
+    if extra_specs:
+        specs.extend(extra_specs)
+    return specs
 
 
-def _fastmcp_task_mcp_config(task: Any) -> dict[str, dict[str, dict[str, Any]]]:
+def _fastmcp_task_mcp_config(
+    task: Any,
+    extra_specs: list[McpServerSpec] | None = None,
+) -> dict[str, dict[str, dict[str, Any]]]:
     """Return FastMCP ``mcp.json`` content for task MCP servers."""
 
     servers: dict[str, dict[str, Any]] = {}
-    for spec in _task_mcp_specs(task):
+    all_specs = _task_mcp_specs(task)
+    if extra_specs:
+        all_specs.extend(extra_specs)
+    for spec in all_specs:
         filters: dict[str, list[str]] = {}
         if spec.tools is not None:
             filters["tools"] = list(spec.tools)
@@ -357,13 +376,14 @@ async def _install_native_task_mcp_config(
     agent_cfg: Any | None,
     cred_home: str,
     owner: str | None,
+    extra_specs: list[McpServerSpec] | None = None,
 ) -> None:
     if getattr(agent_cfg, "task_mcp_transport", "acp") != "native-config":
         return
     config_path = getattr(agent_cfg, "task_mcp_config_path", "")
     if not config_path:
         return
-    config = _fastmcp_task_mcp_config(task)
+    config = _fastmcp_task_mcp_config(task, extra_specs=extra_specs)
     if not config["mcpServers"]:
         return
     target = (
@@ -770,6 +790,7 @@ class Rollout:
         self._runtime_image_digest: str | None = None
         self._agent_version: str | None = None
         self._task_skill_policy: TaskSkillPolicy | None = None
+        self._pull_skill_policy: PullSkillPolicy | None = None
         self._usage_runtime: Any = None
         self._usage_metrics: dict[str, Any] = self._planes.extract_usage(None)
         self._native_usage_metrics: dict[str, Any] = _zero_native_acp_usage_metrics()
@@ -1080,6 +1101,11 @@ class Rollout:
             declared_sandbox_skills_dir=getattr(env_config, "skills_dir", None),
         )
         self._task_skill_policy = task_skill_policy
+        self._pull_skill_policy = resolve_pull_skill_policy(
+            pull_skills_dir=cfg.pull_skills_dir,
+            pull_mode=cfg.pull_mode,
+            pull_filter=cfg.pull_filter,
+        )
         self._resolved_prompts = _apply_prompt_prefix(
             _resolve_prompts(cfg.task_path, cfg.prompts),
             self._task.config.agent.prompt_prefix,
@@ -1214,6 +1240,7 @@ class Rollout:
             environment=cfg.environment,
             environment_manifest=cfg.environment_manifest,
             skill_policy=task_skill_policy,
+            pull_skill_policy=self._pull_skill_policy,
             sandbox_user=cfg.sandbox_user,
             context_root=cfg.context_root,
             sandbox_locked_paths=self._effective_locked,
@@ -1397,6 +1424,14 @@ class Rollout:
             agent_cfg=self._agent_cfg,
             cred_home=cred_home,
             owner=cfg.sandbox_user,
+            extra_specs=self._pull_mcp_specs(agent_name),
+        )
+        await configure_opencode_pull_mcp(
+            self._env,
+            self._pull_skill_policy,
+            agent=agent_name,
+            cred_home=cred_home,
+            owner=cfg.sandbox_user,
         )
         if self._agent_env.get("_BENCHFLOW_SUBSCRIPTION_AUTH"):
             await self._planes.upload_subscription_auth(
@@ -1423,6 +1458,7 @@ class Rollout:
             self._agent_cwd,
             skills_sandbox_dir=self._effective_skills_sandbox_dir,
         )
+        await deploy_pull_skills(self._env, self._pull_skill_policy)
         if cfg.export_generated_skills_to:
             await _ensure_sandbox_dir(
                 self._env, cfg.generated_skills_root, cfg.sandbox_user
@@ -1432,6 +1468,10 @@ class Rollout:
         self._phase = "installed"
 
     # Phase 3b: CONNECT (ACP session — re-entrant)
+
+    def _pull_mcp_specs(self, agent: str | None = None) -> list[McpServerSpec]:
+        spec = build_pull_mcp_spec(self._pull_skill_policy, agent=agent)
+        return [spec] if spec is not None else []
 
     def _session_factory_entrypoint(self, agent_name: str) -> str | None:
         """Return the ``session_factory`` "module:callable" if *agent_name* is a
@@ -1513,6 +1553,7 @@ class Rollout:
                     cfg.primary_agent,
                     getattr(self, "_task", None),
                     getattr(self, "_agent_cfg", None),
+                    extra_specs=self._pull_mcp_specs(cfg.primary_agent),
                 ),
             )
         self._native_usage_checkpoint = None
@@ -2506,6 +2547,14 @@ class Rollout:
                 agent_cfg=agent_cfg,
                 cred_home=cred_home,
                 owner=cfg.sandbox_user,
+                extra_specs=self._pull_mcp_specs(role.agent),
+            )
+            await configure_opencode_pull_mcp(
+                self._env,
+                self._pull_skill_policy,
+                agent=role.agent,
+                cred_home=cred_home,
+                owner=cfg.sandbox_user,
             )
             if agent_env.get("_BENCHFLOW_SUBSCRIPTION_AUTH"):
                 await self._planes.upload_subscription_auth(
@@ -2560,7 +2609,10 @@ class Rollout:
                 agent_cwd=self._agent_cwd,
                 reasoning_effort=role.reasoning_effort,
                 mcp_servers=_task_mcp_specs_for_agent(
-                    role.agent, getattr(self, "_task", None), agent_cfg
+                    role.agent,
+                    getattr(self, "_task", None),
+                    agent_cfg,
+                    extra_specs=self._pull_mcp_specs(role.agent),
                 ),
             )
         self._reapply_ask_user_handler()
