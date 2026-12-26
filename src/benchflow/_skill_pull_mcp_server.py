@@ -27,7 +27,6 @@ except Exception:  # pragma: no cover - stdlib fallback
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 SERVER_NAME = "benchflow-skill-pull"
 SERVER_VERSION = "0.1.0"
-DESCRIPTION_MAX_CHARS = 320
 MAX_LISTED_FILES = 30
 
 SEARCH_DESCRIPTION_MINIMAL_TMPL = (
@@ -128,12 +127,8 @@ def _parse_frontmatter(text: str) -> dict[str, Any]:
     return _fallback_parse_frontmatter(raw)
 
 
-def _truncate_description(text: str, max_chars: int = DESCRIPTION_MAX_CHARS) -> str:
-    compact = re.sub(r"\s+", " ", text).strip()
-    if len(compact) <= max_chars:
-        return compact
-    cut = compact[: max_chars - 3].rsplit(" ", 1)[0].rstrip(" ,;:")
-    return (cut or compact[: max_chars - 3]) + "..."
+def _clean_description(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _list_relative_files(root: Path, subdir: str) -> tuple[str, ...]:
@@ -225,13 +220,11 @@ def format_search_result(
         return "No external skills are installed in the pool."
     lines: list[str] = [f"Found {len(selected)} installed external skill(s):"]
     for entry in selected:
-        desc = _truncate_description(entry.description) or "(no description)"
+        desc = _clean_description(entry.description) or "(no description)"
         lines.append(
             f"- id: {entry.skill_id}\n"
             f"  name: {entry.name}\n"
-            f"  description: {desc}\n"
-            f"  has_scripts: {str(entry.has_scripts).lower()}\n"
-            f"  has_references: {str(entry.has_references).lower()}"
+            f"  description: {desc}"
         )
     lines.append("")
     lines.append(
