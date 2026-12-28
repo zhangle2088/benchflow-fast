@@ -106,6 +106,7 @@ class RolloutConfig:
     environment: str = "docker"
     provisioning: str = "build"
     runtime_image: str | None = None
+    offline_cache_dir: str | Path | None = None
     sandbox_user: str | None = "agent"
     sandbox_locked_paths: list[str] | None = None
     sandbox_setup_timeout: int = 120
@@ -195,6 +196,11 @@ class RolloutConfig:
             self.runtime_image = self.runtime_image.strip()
             if not self.runtime_image:
                 raise ValueError("runtime_image must be a non-empty image reference")
+        if self.offline_cache_dir is not None and not isinstance(
+            self.offline_cache_dir, Path
+        ):
+            text = str(self.offline_cache_dir).strip()
+            self.offline_cache_dir = Path(text) if text else None
         if self.context_root is not None and not isinstance(self.context_root, Path):
             self.context_root = Path(self.context_root)
         if self.base_image_override is not None:

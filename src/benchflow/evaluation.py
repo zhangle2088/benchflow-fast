@@ -502,6 +502,7 @@ class EvaluationConfig:
     environment: str = "docker"
     provisioning: str = "build"
     runtime_image: str | None = None
+    offline_cache_dir: str | None = None
     concurrency: int = 4
     build_concurrency: int | None = None
     prompts: list[str | None] | None = None
@@ -900,6 +901,11 @@ class Evaluation:
             environment=raw.get("environment", "docker"),
             provisioning=raw.get("provisioning", "build"),
             runtime_image=raw.get("runtime_image"),
+            offline_cache_dir=(
+                str(Path(raw["offline_cache_dir"]))
+                if raw.get("offline_cache_dir")
+                else None
+            ),
             concurrency=raw.get("concurrency", 4),
             build_concurrency=raw.get("build_concurrency"),
             prompts=prompts,
@@ -1007,6 +1013,11 @@ class Evaluation:
             environment=environment,
             provisioning=raw.get("provisioning", "build"),
             runtime_image=raw.get("runtime_image"),
+            offline_cache_dir=(
+                str(Path(raw["offline_cache_dir"]))
+                if raw.get("offline_cache_dir")
+                else None
+            ),
             concurrency=concurrency,
             agent_env=agent_env,
             retry=RetryConfig(max_retries=max(0, max_retries)),
@@ -1284,6 +1295,7 @@ class Evaluation:
             environment=cfg.environment,
             provisioning=cfg.provisioning,
             runtime_image=cfg.runtime_image,
+            offline_cache_dir=cfg.offline_cache_dir,
             environment_manifest=environment_manifest,
             config_override=cfg.config_override,
             skills_dir=skills_dir,

@@ -124,6 +124,7 @@ def _config_payload(
         "environment": config.environment,
         "provisioning": config.provisioning,
         "runtime_image": config.runtime_image,
+        "offline_cache_dir": config.offline_cache_dir,
         "concurrency": shard.concurrency,
         "prompts": config.prompts,
         "agent_env": config.agent_env,

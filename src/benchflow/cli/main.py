@@ -304,6 +304,17 @@ def eval_run(
             help="Prebuilt image used by mounted provisioning.",
         ),
     ] = None,
+    offline_cache_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--offline-cache-dir",
+            help=(
+                "Host directory of pre-downloaded offline packages/assets mounted "
+                "read-only at /opt/benchflow-offline-cache (or set "
+                "BENCHFLOW_OFFLINE_CACHE_DIR)."
+            ),
+        ),
+    ] = None,
     usage_tracking: Annotated[
         str | None,
         typer.Option(
@@ -648,6 +659,7 @@ def eval_run(
         environment=environment,
         provisioning=provisioning,
         runtime_image=runtime_image,
+        offline_cache_dir=offline_cache_dir,
         usage_tracking=usage_tracking,
         environment_manifest=environment_manifest,
         state=state,
@@ -942,6 +954,8 @@ def _run_config_file_eval(plan: "EvalPlan") -> None:
             j._config.environment = plan.eval_environment
         j._config.provisioning = req.provisioning
         j._config.runtime_image = req.runtime_image
+        if req.offline_cache_dir is not None:
+            j._config.offline_cache_dir = str(req.offline_cache_dir)
         j._config.setup_timeout = req.setup_timeout
         j._config.agent_env = {**j._config.agent_env, **plan.parsed_env}
         j._config.sandbox_user = normalize_sandbox_user(j._config.sandbox_user)

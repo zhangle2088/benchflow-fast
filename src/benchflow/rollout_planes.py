@@ -105,6 +105,7 @@ class DefaultRolloutPlanes:
         environment_manifest: EnvironmentManifest | None,
         runtime_image: str | None = None,
         bind_mounts: list[BindMount] | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> Any:
         return _create_environment(
             environment,
@@ -116,6 +117,7 @@ class DefaultRolloutPlanes:
             environment_manifest=environment_manifest,
             runtime_image=runtime_image,
             bind_mounts=bind_mounts,
+            extra_env=extra_env,
         )
 
     def manifest_environment(

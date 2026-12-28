@@ -661,6 +661,7 @@ def _create_sandbox_environment(
     environment_manifest: Any = None,
     runtime_image: str | None = None,
     bind_mounts: list[BindMount] | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> Any:
     """Create a sandbox environment (Docker, Daytona, or Modal).
 
@@ -699,6 +700,8 @@ def _create_sandbox_environment(
         env_config.allow_internet = True
 
     manifest_env: dict[str, str] = {}
+    if extra_env:
+        manifest_env.update(extra_env)
     if environment_manifest is not None:
         from benchflow.environment.manifest import (
             resolve_manifest_image,
@@ -713,8 +716,8 @@ def _create_sandbox_environment(
             if env_config is task.config.environment:
                 env_config = env_config.model_copy(deep=True)
             env_config.docker_image = manifest_image
-        manifest_env = resolve_manifest_runtime_env(
-            environment_manifest, task_id=task_path.name
+        manifest_env.update(
+            resolve_manifest_runtime_env(environment_manifest, task_id=task_path.name)
         )
 
     if sandbox_type == "docker":

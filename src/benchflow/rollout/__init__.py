@@ -97,6 +97,12 @@ from benchflow.loop_strategies import (
     loop_block,
 )
 from benchflow.models import RolloutResult, TrajectorySource
+from benchflow.offline_cache import (
+    OFFLINE_CACHE_CONTAINER_MOUNT,
+    build_offline_cache_env,
+    read_offline_cache_manifest_digest,
+    resolve_offline_cache_dir,
+)
 from benchflow.provisioning import (
     BFFTaskContract,
     PROVISIONING_MOUNTED,
@@ -788,6 +794,8 @@ class Rollout:
         self._workspace_hash: str | None = None
         self._setup_hash: str | None = None
         self._runtime_image_digest: str | None = None
+        self._offline_cache_dir: Path | None = None
+        self._offline_cache_manifest_digest: str | None = None
         self._agent_version: str | None = None
         self._task_skill_policy: TaskSkillPolicy | None = None
         self._pull_skill_policy: PullSkillPolicy | None = None
@@ -1093,6 +1101,20 @@ class Rollout:
             ),
             disallow=self._disallow_web_tools,
         )
+        self._offline_cache_dir = resolve_offline_cache_dir(cfg.offline_cache_dir)
+        self._offline_cache_manifest_digest = (
+            read_offline_cache_manifest_digest(self._offline_cache_dir)
+            if self._offline_cache_dir is not None
+            else None
+        )
+        offline_cache_env = (
+            build_offline_cache_env(self._offline_cache_dir)
+            if self._offline_cache_dir is not None
+            else {}
+        )
+        if offline_cache_env:
+            self._agent_env = {**offline_cache_env, **self._agent_env}
+
         env_config = getattr(getattr(self._task, "config", None), "environment", None)
         task_skill_policy = resolve_task_skill_policy(
             task_path=cfg.task_path,
@@ -1196,16 +1218,27 @@ class Rollout:
         # sandbox and silently discard the caller's prepared one — #388.
         if self._env is None:
             mounted_kwargs: dict[str, Any] = {}
+            bind_mounts: list[BindMount] = []
             if self._mounted_workspace is not None:
-                mounted_kwargs = {
-                    "runtime_image": cfg.runtime_image,
-                    "bind_mounts": [
-                        BindMount(
-                            source=self._mounted_workspace.source,
-                            target=self._mounted_workspace.target,
-                        )
-                    ],
-                }
+                mounted_kwargs["runtime_image"] = cfg.runtime_image
+                bind_mounts.append(
+                    BindMount(
+                        source=self._mounted_workspace.source,
+                        target=self._mounted_workspace.target,
+                    )
+                )
+            if self._offline_cache_dir is not None:
+                bind_mounts.append(
+                    BindMount(
+                        source=self._offline_cache_dir,
+                        target=OFFLINE_CACHE_CONTAINER_MOUNT,
+                        read_only=True,
+                    )
+                )
+            if bind_mounts:
+                mounted_kwargs["bind_mounts"] = bind_mounts
+            if offline_cache_env:
+                mounted_kwargs["extra_env"] = offline_cache_env
             self._env = self._planes.create_environment(
                 cfg.environment,
                 self._task,
@@ -1267,6 +1300,8 @@ class Rollout:
             runtime_image_digest=self._runtime_image_digest,
             workspace_hash=self._workspace_hash,
             setup_hash=self._setup_hash,
+            offline_cache_dir=self._offline_cache_dir,
+            offline_cache_manifest_digest=self._offline_cache_manifest_digest,
         )
 
         self._phase = "setup"

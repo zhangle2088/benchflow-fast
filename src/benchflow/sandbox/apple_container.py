@@ -349,19 +349,16 @@ class AppleContainerSandbox(BaseSandbox):
             for mount in self.bind_mounts:
                 source = mount.source.resolve()
                 target = PurePosixPath(mount.target)
-                if mount.read_only:
-                    raise ValueError(
-                        "BFF requires a read-write workspace bind mount"
-                    )
                 if not source.is_dir():
                     raise ValueError(f"bind mount source is not a directory: {source}")
                 if not target.is_absolute() or target == PurePosixPath("/"):
                     raise ValueError(f"unsafe bind mount target: {mount.target!r}")
                 if target == PurePosixPath("/logs"):
                     raise ValueError("bind mount target /logs is reserved by BenchFlow")
-                cmd_args.extend(
-                    ["--mount", f"type=bind,source={source},target={target}"]
-                )
+                mount_spec = f"type=bind,source={source},target={target}"
+                if mount.read_only:
+                    mount_spec += ",readonly"
+                cmd_args.extend(["--mount", mount_spec])
 
             cmd_args.extend(
                 [
@@ -639,7 +636,11 @@ class AppleContainerSandbox(BaseSandbox):
         roots: list[tuple[PurePosixPath, Path]] = []
         if self.rollout_paths:
             roots.append((PurePosixPath("/logs"), self.rollout_paths.rollout_dir))
-        roots.extend((PurePosixPath(mount.target), mount.source) for mount in self.bind_mounts)
+        roots.extend(
+            (PurePosixPath(mount.target), mount.source)
+            for mount in self.bind_mounts
+            if not mount.read_only
+        )
         roots.sort(key=lambda item: len(item[0].parts), reverse=True)
         for prefix, host in roots:
             if path == prefix:

@@ -53,7 +53,7 @@ _SENSITIVE_FILENAMES = frozenset(
         ".pypirc",
     }
 )
-_COLLECT_EXCLUDED_DIRS = frozenset({"node_modules", ".next", ".npm"})
+_COLLECT_EXCLUDED_DIRS = frozenset({"node_modules", ".next", ".npm", "trivy-cache"})
 
 
 class BFFTaskContractError(ValueError):

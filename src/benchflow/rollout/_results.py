@@ -169,6 +169,8 @@ def _write_config(
     runtime_image_digest: str | None = None,
     workspace_hash: str | None = None,
     setup_hash: str | None = None,
+    offline_cache_dir: str | Path | None = None,
+    offline_cache_manifest_digest: str | None = None,
 ) -> None:
     """Write config.json to rollout_dir with secrets filtered out."""
     from benchflow.acp.selection import selected_acp_transport
@@ -194,6 +196,14 @@ def _write_config(
         "runtime_image_digest": runtime_image_digest,
         "workspace_hash": workspace_hash,
         "setup_hash": setup_hash,
+        **(
+            {
+                "offline_cache_dir": str(offline_cache_dir),
+                "offline_cache_manifest_digest": offline_cache_manifest_digest,
+            }
+            if offline_cache_dir is not None
+            else {}
+        ),
         "acp_transport": selected_acp_transport(
             agent=agent,
             environment=environment,

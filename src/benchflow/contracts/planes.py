@@ -54,6 +54,7 @@ class RolloutPlanes(Protocol):
         environment_manifest: EnvironmentManifest | None,
         runtime_image: str | None = None,
         bind_mounts: list[BindMount] | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> Any: ...
 
     def manifest_environment(

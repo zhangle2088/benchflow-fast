@@ -113,6 +113,7 @@ def rollout_config_from_dict(
         environment=raw.get("environment", "docker"),
         provisioning=raw.get("provisioning", "build"),
         runtime_image=raw.get("runtime_image"),
+        offline_cache_dir=raw.get("offline_cache_dir"),
         sandbox_user=raw.get("sandbox_user", "agent"),
         sandbox_locked_paths=raw.get("sandbox_locked_paths"),
         sandbox_setup_timeout=raw.get("sandbox_setup_timeout", 120),

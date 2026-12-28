@@ -100,6 +100,7 @@ class EvalCreateRequest:
     environment: str | None = None
     provisioning: str = "build"
     runtime_image: str | None = None
+    offline_cache_dir: Path | None = None
     usage_tracking: str | None = None
     environment_manifest: Path | None = None
     state: str | None = None
@@ -205,6 +206,9 @@ class EvalPlan:
             environment=self.eval_environment,
             provisioning=req.provisioning,
             runtime_image=req.runtime_image,
+            offline_cache_dir=(
+                str(req.offline_cache_dir) if req.offline_cache_dir else None
+            ),
             concurrency=self.eval_concurrency,
             build_concurrency=req.build_concurrency,
             prompts=self.eval_prompts,
