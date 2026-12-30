@@ -262,11 +262,13 @@ _MCP_TRANSPORT_TO_ACP_TYPE = {
 }
 
 
-def _skill_catalog_name(skill_md: Path) -> str:
+def _skill_catalog_name(skill_md: Path) -> str | None:
     """Return the skill name OpenCode exposes in <available_skills>.
 
     OpenCode reads ``name`` from SKILL.md YAML frontmatter when present and
-    falls back to the parent directory name.
+    falls back to the parent directory name. Skills declaring
+    ``disable-model-invocation: true`` are intentionally omitted from the
+    model-facing catalog by OpenCode, so return ``None`` for them.
     """
     try:
         text = skill_md.read_text(encoding="utf-8", errors="replace")
@@ -280,12 +282,17 @@ def _skill_catalog_name(skill_md: Path) -> str:
                 import yaml
 
                 parsed = yaml.safe_load(frontmatter)
-                if isinstance(parsed, dict) and isinstance(parsed.get("name"), str):
-                    name = parsed["name"].strip()
-                    if name:
-                        return name
+                if isinstance(parsed, dict):
+                    if parsed.get("disable-model-invocation") is True:
+                        return None
+                    if isinstance(parsed.get("name"), str):
+                        name = parsed["name"].strip()
+                        if name:
+                            return name
             except Exception:
                 pass
+            if re.search(r"^\s*disable-model-invocation\s*:\s*true\s*$", frontmatter, re.I | re.M):
+                return None
             for line in frontmatter.splitlines():
                 stripped = line.strip()
                 if stripped.startswith("name:"):
@@ -1239,8 +1246,9 @@ class Rollout:
             tuple(
                 sorted(
                     {
-                        _skill_catalog_name(path)
+                        name
                         for path in effective_skills_dir.glob("*/SKILL.md")
+                        if (name := _skill_catalog_name(path)) is not None
                     }
                 )
             )
