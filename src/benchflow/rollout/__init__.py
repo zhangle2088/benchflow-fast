@@ -262,6 +262,39 @@ _MCP_TRANSPORT_TO_ACP_TYPE = {
 }
 
 
+def _skill_catalog_name(skill_md: Path) -> str:
+    """Return the skill name OpenCode exposes in <available_skills>.
+
+    OpenCode reads ``name`` from SKILL.md YAML frontmatter when present and
+    falls back to the parent directory name.
+    """
+    try:
+        text = skill_md.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return skill_md.parent.name
+    if text.startswith("---"):
+        parts = text.split("---", 2)
+        if len(parts) >= 3:
+            frontmatter = parts[1]
+            try:
+                import yaml
+
+                parsed = yaml.safe_load(frontmatter)
+                if isinstance(parsed, dict) and isinstance(parsed.get("name"), str):
+                    name = parsed["name"].strip()
+                    if name:
+                        return name
+            except Exception:
+                pass
+            for line in frontmatter.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("name:"):
+                    value = stripped.split(":", 1)[1].strip().strip('"').strip("'")
+                    if value:
+                        return value
+    return skill_md.parent.name
+
+
 def _task_mcp_specs(task: Any) -> list[McpServerSpec]:
     """Map the task's ``[[environment.mcp_servers]]`` entries to ACP specs.
 
@@ -1205,7 +1238,10 @@ class Rollout:
         self._required_skill_names = (
             tuple(
                 sorted(
-                    path.parent.name for path in effective_skills_dir.glob("*/SKILL.md")
+                    {
+                        _skill_catalog_name(path)
+                        for path in effective_skills_dir.glob("*/SKILL.md")
+                    }
                 )
             )
             if effective_skills_dir is not None

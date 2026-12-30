@@ -327,7 +327,7 @@ class Verifier:
                 f"[ -e {dst} ] || ln -s {src} {dst}",
                 user="root",
                 service=service,
-                timeout_sec=10,
+                timeout_sec=60,
             )
         except Exception as e:  # best-effort; native verifiers may not need it
             self._logger.debug("legacy verifier-mount symlink skipped: %s", e)
@@ -367,7 +367,7 @@ class Verifier:
                     self._sandbox,
                     user="root",
                     service=service,
-                    timeout_sec=10,
+                    timeout_sec=60,
                 )
             except RuntimeError as e:
                 raise VerifierOutputParseError(str(e)) from e
@@ -438,7 +438,7 @@ class Verifier:
                 chmod_command,
                 user="root",
                 service=service,
-                timeout_sec=10,
+                timeout_sec=60,
             )
             chmod_return_code = _exec_return_code(chmod_result)
             if chmod_return_code != 0:
@@ -452,7 +452,7 @@ class Verifier:
                 f"mkdir -p {verifier_dir} && chmod 777 {verifier_dir}",
                 user="root",
                 service=service,
-                timeout_sec=10,
+                timeout_sec=60,
             )
             mkdir_return_code = _exec_return_code(mkdir_result)
             if mkdir_return_code != 0:
@@ -754,7 +754,7 @@ class Verifier:
                     self._sandbox,
                     user="root",
                     service=service,
-                    timeout_sec=10,
+                    timeout_sec=60,
                 )
             except RuntimeError as e:
                 raise VerifierOutputParseError(str(e)) from e
@@ -791,7 +791,7 @@ class Verifier:
                 f"mkdir -p {verifier_dir} && chmod 777 {verifier_dir}",
                 user="root",
                 service=service,
-                timeout_sec=10,
+                timeout_sec=60,
             )
             mkdir_return_code = _exec_return_code(mkdir_result)
             if mkdir_return_code != 0:
@@ -850,7 +850,7 @@ class Verifier:
                 f"printf %s {shlex.quote(manifest_json)} > {manifest_path}",
                 user="root",
                 service=service,
-                timeout_sec=10,
+                timeout_sec=60,
             )
             manifest_return_code = _exec_return_code(write_manifest)
             if manifest_return_code != 0:

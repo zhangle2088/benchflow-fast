@@ -246,7 +246,7 @@ async def remove_credential_files(
     if not paths:
         return
     command = "rm -f -- " + " ".join(shlex.quote(path) for path in paths)
-    result = await env.exec(command, user="root", timeout_sec=10)
+    result = await env.exec(command, user="root", timeout_sec=60)
     if result.return_code != 0:
         detail = (result.stderr or result.stdout or "no output").strip()
         raise RuntimeError(f"Failed to remove sandbox credentials: {detail}")
